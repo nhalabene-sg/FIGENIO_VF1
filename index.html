@@ -5755,7 +5755,7 @@
                 <button onclick="openCompanySettings()" data-i18n-title="companySettings" title="Definições da empresa">⚙</button>
                 <button onclick="abeneSheetsRefresh && abeneSheetsRefresh().catch(function(){})" data-i18n-title="sheetsRefreshTitle" title="Atualizar da folha">↻</button>
             </div>
-            <input class="doc-title-input" id="docTitle" value="Documento1" data-i18n-title="docName" title="Nome do documento" onchange="renameDocument(this.value)" onkeydown="if(event.key==='Enter'){this.blur();}" />
+            <input class="doc-title-input" id="docTitle" value="Documento1" data-i18n-title="docName" title="Nome do documento" oninput="renameDocument(this.value)" onchange="renameDocument(this.value)" onkeydown="if(event.key==='Enter'){this.blur();}" />
         </div>
         <div class="window-controls">
             <button onclick="toggleAppMinimize()" data-i18n-title="minimize" title="Minimizar">─</button>
@@ -6550,6 +6550,9 @@
                         <span class="icon">📄</span>
                         <span data-i18n="createQuote">Criar orçamento</span>
                     </button>
+                    <button class="ribbon-btn" type="button" onclick="editCurrentDevisDraft()">
+                        <span data-i18n="editCurrentQuoteDraft">Editar rascunho atual</span>
+                    </button>
                     <button class="ribbon-btn" onclick="openReceiptModal()">
                         <span class="icon">🧾</span>
                         <span data-i18n="createReceipt">Criar recibo</span>
@@ -6955,6 +6958,7 @@
                     <strong data-i18n="insertMode">Inserção no documento</strong>
                     <label><input type="radio" name="devisInsertMode" id="devisModeAppend" value="append" checked> <span data-i18n="insertAppend">Anexar após o conteúdo atual (recomendado)</span></label>
                     <label><input type="radio" name="devisInsertMode" id="devisModeReplace" value="replace-doc"> <span data-i18n="insertReplace">Substituir o documento (só orçamento)</span></label>
+                    <p id="devisEditModeHint" data-i18n="devisEditSafeHint" style="display:none;margin:6px 0 0;color:#176b3a;font-size:12px;">Está a editar o rascunho do orçamento. Só este orçamento será atualizado; o restante relatório será preservado.</p>
                 </div>
 
                 <h4 style="margin: 16px 0 12px; color: #0b1223;" data-i18n="clientInfo">Informações do cliente</h4>
@@ -7258,6 +7262,7 @@
                         <button type="button" id="previewViewCompare" onclick="setPaperPreviewView('compare')" data-i18n="previewCompare">Antes e depois</button>
                     </div>
                     <button type="button" class="btn-secondary" onclick="closePaperPreview()" data-i18n="previewBack">Voltar a editar</button>
+                    <button type="button" class="btn-secondary" id="paperPreviewEditDraftBtn" onclick="editCurrentDevisDraft()" data-i18n="previewEditDraft" style="display:none;">Editar orçamento</button>
                     <button type="button" class="btn-secondary" onclick="printPaperPreview()" data-i18n="previewPrint">Imprimir esta vista</button>
                     <button type="button" class="btn-secondary" onclick="downloadPaperPreviewPdf()" data-i18n="previewPdf">Descarregar PDF</button>
                     <button type="button" class="btn-secondary" onclick="emailPaperPreview()" data-i18n="previewEmailPdf" data-i18n-title="previewEmailPdf" title="Enviar PDF ao cliente">Enviar PDF ao cliente</button>
@@ -7538,7 +7543,7 @@
     <input type="file" id="fileInput" style="display:none" accept=".html,.htm,.txt,.docx,.json" onchange="loadFile(event)">
     <input type="file" id="imageInput" style="display:none" accept="image/*" multiple onchange="handleImageUpload(event)">
 
-    <script src="libs/abene-i18n.js?v=20260927-quote-defaults-1"></script>
+    <script src="libs/abene-i18n.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-tips.js?v=20260915-cite-1"></script>
     <script src="libs/abene-tips-mobile.js?v=20260923-mobile-tip-1"></script>
     <script src="libs/abene-page-geometry.js?v=20260914-review-1"></script>
@@ -7741,7 +7746,8 @@
             const clean = String(name || 'Documento1').trim() || 'Documento1';
             documentState.name = clean.replace(/\.html?$/i, '');
             const input = document.getElementById('docTitle');
-            if (input && input.tagName === 'INPUT') input.value = documentState.name;
+            if (input && input.tagName === 'INPUT' && document.activeElement !== input && input.value !== documentState.name) input.value = documentState.name;
+            try { localStorage.setItem('abeneDocName', documentState.name); } catch (eName) {}
             documentState.dirty = true;
             updateSaveStatus();
         }
@@ -10912,12 +10918,7 @@
         function loadTemplate(type) {
             var loc = localStorage.getItem('abeneLanguage') || 'pt-PT';
             var d = new Date().toLocaleDateString('pt-PT');
-            var reportBody =
-                '<h1 style="text-align:center;color:#0b1223;margin:0 0 6px;">' + t('tplReportBody') + '</h1>' +
-                '<p style="text-align:center;color:#666;margin:0 0 18px;">' + t('date') + ' ' + d + '</p>' +
-                '<h2>' + t('tplIntro') + '</h2><p>' + t('tplContext') + '</p>' +
-                '<h2>' + t('tplAnalysis') + '</h2><p></p>' +
-                '<h2>' + t('tplConclusion') + '</h2><p></p>';
+            var reportBody = '<p></p>';
             var letterBody =
                 '<p style="text-align:right;">' + d + '</p>' +
                 '<p><strong>' + t('tplRecipient') + '</strong></p>' +
@@ -10961,9 +10962,6 @@
             refreshPagination();
             closeModal('templatesModal');
             showToast(t('toastTpl'));
-            if (type === 'rapport' && window.abeneContabilidade && window.abeneContabilidade.insertQuoteTable) {
-                window.abeneContabilidade.insertQuoteTable('quote');
-            }
         }
         function toggleFocusMode() {
             document.body.classList.toggle('focus-mode');
@@ -11154,7 +11152,19 @@ table { border-collapse: collapse; }
             const runs = [];
             node.childNodes.forEach(child => {
                 if (child.nodeType === Node.TEXT_NODE && child.textContent) {
-                    runs.push(new TextRun({ text: child.textContent, font: 'Calibri' }));
+                    const parentStyle = child.parentElement && window.getComputedStyle
+                        ? getComputedStyle(child.parentElement) : null;
+                    const parentDec = parentStyle ? (parentStyle.textDecorationLine || '') : '';
+                    runs.push(new TextRun({
+                        text: child.textContent,
+                        font: (parentStyle && parentStyle.fontFamily || 'Calibri').split(',')[0].replace(/[\'"]/g, '').trim() || 'Calibri',
+                        size: Math.round((parseFloat(parentStyle && parentStyle.fontSize) || 11) * 72 / 96 * 2) || 22,
+                        bold: !!(parentStyle && (parentStyle.fontWeight === '700' || parentStyle.fontWeight === 'bold' || Number(parentStyle.fontWeight) >= 600)),
+                        italics: !!(parentStyle && parentStyle.fontStyle === 'italic'),
+                        underline: parentDec.indexOf('underline') >= 0,
+                        strike: parentDec.indexOf('line-through') >= 0,
+                        color: cssColorToHex(parentStyle && parentStyle.color)
+                    }));
                     return;
                 }
                 if (child.nodeType !== Node.ELEMENT_NODE) return;
@@ -11225,6 +11235,28 @@ table { border-collapse: collapse; }
             return { style: style, size: sz || 4, color: color || '0B1223' };
         }
 
+        function docxCssPxToDxa(value) {
+            const px = parseFloat(value);
+            return Number.isFinite(px) ? Math.max(0, Math.round(px * 15)) : 0;
+        }
+
+        function docxCellBorder(style, side, BorderStyle) {
+            const cap = side.charAt(0).toUpperCase() + side.slice(1);
+            const cssStyle = String(style['border' + cap + 'Style'] || 'none').toLowerCase();
+            const widthPx = parseFloat(style['border' + cap + 'Width']) || 0;
+            const isAbsent = cssStyle === 'none' || cssStyle === 'hidden' || widthPx <= 0;
+            const styleMap = {
+                solid: 'SINGLE', dashed: 'DASHED', dotted: 'DOTTED', double: 'DOUBLE',
+                inset: 'INSET', outset: 'OUTSET'
+            };
+            const borderKey = isAbsent ? 'NIL' : (styleMap[cssStyle] || 'SINGLE');
+            return {
+                style: (BorderStyle && BorderStyle[borderKey]) || (isAbsent ? 'nil' : 'single'),
+                size: isAbsent ? 0 : Math.max(1, Math.round(widthPx * 6)),
+                color: isAbsent ? 'FFFFFF' : cssColorToHex(style['border' + cap + 'Color'])
+            };
+        }
+
         function docxPushBlock(node, children, api) {
             const { Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, AlignmentType, ImageRun, ShadingType, PageBreak } = api;
             if (node.nodeType === Node.TEXT_NODE) {
@@ -11241,47 +11273,87 @@ table { border-collapse: collapse; }
             if (node.tagName === 'TABLE') {
                 if (node.getAttribute && node.getAttribute('data-abene-cont')) return;
                 const tblW = Math.max(1, node.offsetWidth || 600);
-                const isItems = node.classList.contains('gr-items') || node.classList.contains('abene-quote-table');
-                const isKv = node.classList.contains('gr-kv');
-                const rows = Array.from(node.rows).filter(function (row) {
+                const dpi = (window.PageGeometry && window.PageGeometry.dpi) || 96;
+                const sourceRows = Array.from(node.rows).filter(function (row) {
                     return !row.getAttribute('data-abene-cloned-head');
-                }).map(function (row) {
+                });
+                const gridColumnCount = sourceRows.reduce(function (max, row) {
+                    const count = Array.from(row.cells).reduce(function (sum, cell) {
+                        return sum + Math.max(1, Number(cell.colSpan) || 1);
+                    }, 0);
+                    return Math.max(max, count);
+                }, 0);
+                const measuredWidths = new Array(gridColumnCount).fill(0);
+                const measuredCounts = new Array(gridColumnCount).fill(0);
+                sourceRows.forEach(function (row) {
+                    var gridIndex = 0;
+                    Array.from(row.cells).forEach(function (cell) {
+                        var span = Math.max(1, Number(cell.colSpan) || 1);
+                        var cellPx = Number(cell.offsetWidth) || (tblW * span / Math.max(1, gridColumnCount));
+                        var perColumnPx = cellPx / span;
+                        for (var col = 0; col < span && gridIndex + col < gridColumnCount; col++) {
+                            measuredWidths[gridIndex + col] += perColumnPx;
+                            measuredCounts[gridIndex + col]++;
+                        }
+                        gridIndex += span;
+                    });
+                });
+                const rawWidths = measuredWidths.map(function (sum, index) {
+                    return measuredCounts[index] ? sum / measuredCounts[index] : tblW / Math.max(1, gridColumnCount);
+                });
+                const tableWidthDxa = Math.max(gridColumnCount, Math.round(tblW * 1440 / dpi));
+                const rawTotal = rawWidths.reduce(function (sum, width) { return sum + width; }, 0) || tblW;
+                var assignedDxa = 0;
+                const columnWidths = rawWidths.map(function (width, index) {
+                    if (index === rawWidths.length - 1) return Math.max(1, tableWidthDxa - assignedDxa);
+                    var dxa = Math.max(1, Math.round(tableWidthDxa * width / rawTotal));
+                    assignedDxa += dxa;
+                    return dxa;
+                });
+                const isKv = node.classList.contains('gr-kv');
+                const rows = sourceRows.map(function (row) {
                     const isHead = !!(row.parentNode && row.parentNode.tagName === 'THEAD') ||
                         !!(row.cells.length && row.querySelector('th') && !row.querySelector('td'));
+                    var gridIndex = 0;
                     return new TableRow({
                         tableHeader: isHead,
                         cantSplit: true,
                         children: Array.from(row.cells).map(function (cell) {
+                            var span = Math.max(1, Number(cell.colSpan) || 1);
+                            var cellWidthDxa = columnWidths.slice(gridIndex, gridIndex + span).reduce(function (sum, width) { return sum + width; }, 0);
+                            gridIndex += span;
                             const cs = window.getComputedStyle ? getComputedStyle(cell) : cell.style;
-                            const bgRaw = cssColorToHex(cs.backgroundColor || cell.style.backgroundColor);
+                            const bgCss = String(cs.backgroundColor || cell.style.backgroundColor || '').trim();
+                            const bgTransparent = !bgCss || bgCss === 'transparent' || /rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/i.test(bgCss);
+                            const bgRaw = cssColorToHex(bgCss);
                             const isTh = cell.tagName === 'TH' || isHead;
-                            const fill = isTh && isItems ? '0B1223' : (bgRaw && bgRaw !== '000000' && bgRaw !== 'ffffff' ? bgRaw : (isKv && isTh ? 'F4EFE3' : ''));
-                            const baseRuns = docxRuns(cell, TextRun, ImageRun);
-                            const runs = (isTh && isItems)
-                                ? [new TextRun({
-                                    text: (cell.innerText || ' ').replace(/\s+/g, ' ').trim() || ' ',
-                                    font: 'Calibri',
-                                    bold: true,
-                                    color: 'FFFFFF',
-                                    size: 16
-                                })]
-                                : baseRuns;
-                            const pct = Math.max(6, Math.round(((cell.offsetWidth || 80) / tblW) * 100));
+                            const fill = !bgTransparent && bgRaw !== 'FFFFFF' ? bgRaw : (isKv && isTh ? 'F4EFE3' : '');
+                            const runs = docxRuns(cell, TextRun, ImageRun);
+                            const verticalCss = String(cs.verticalAlign || cell.style.verticalAlign || 'top').toLowerCase();
+                            const verticalAlign = verticalCss === 'middle' ? 'center' : (verticalCss === 'bottom' ? 'bottom' : 'top');
                             const cellOpts = {
-                                width: { size: pct, type: WidthType.PERCENTAGE },
-                                margins: { top: 60, bottom: 60, left: 80, right: 80 },
+                                width: { size: Math.max(1, cellWidthDxa), type: WidthType.DXA },
+                                margins: {
+                                    marginUnitType: WidthType.DXA,
+                                    top: docxCssPxToDxa(cs.paddingTop || cell.style.paddingTop),
+                                    bottom: docxCssPxToDxa(cs.paddingBottom || cell.style.paddingBottom),
+                                    left: docxCssPxToDxa(cs.paddingLeft || cell.style.paddingLeft),
+                                    right: docxCssPxToDxa(cs.paddingRight || cell.style.paddingRight)
+                                },
+                                verticalAlign: (api.VerticalAlign && api.VerticalAlign[verticalAlign.toUpperCase()]) || verticalAlign,
                                 children: [new Paragraph({
                                     children: runs,
                                     alignment: docxAlign(cell, AlignmentType)
                                 })]
                             };
+                            if (span > 1) cellOpts.columnSpan = span;
+                            if (Number(cell.rowSpan) > 1) cellOpts.rowSpan = Number(cell.rowSpan);
                             if (fill && ShadingType) cellOpts.shading = { type: ShadingType.CLEAR, fill: fill };
-                            const bColor = isItems ? (isTh ? '243049' : 'D4CFC2') : (isKv ? 'E6DFD0' : 'CCCCCC');
                             cellOpts.borders = {
-                                top: docxBorder(bColor, 4),
-                                bottom: docxBorder(bColor, 4),
-                                left: docxBorder(bColor, 4),
-                                right: docxBorder(bColor, 4)
+                                top: docxCellBorder(cs, 'top', api.BorderStyle),
+                                bottom: docxCellBorder(cs, 'bottom', api.BorderStyle),
+                                left: docxCellBorder(cs, 'left', api.BorderStyle),
+                                right: docxCellBorder(cs, 'right', api.BorderStyle)
                             };
                             return new TableCell(cellOpts);
                         })
@@ -11290,7 +11362,9 @@ table { border-collapse: collapse; }
                 if (!rows.length) return;
                 children.push(new Table({
                     rows: rows,
-                    width: { size: 100, type: WidthType.PERCENTAGE }
+                    width: { size: tableWidthDxa, type: WidthType.DXA },
+                    columnWidths: columnWidths,
+                    layout: (api.TableLayoutType && api.TableLayoutType.FIXED) || 'fixed'
                 }));
                 children.push(new Paragraph({ children: [new TextRun({ text: ' ' })], spacing: { after: 80 } }));
                 return;
@@ -11355,11 +11429,23 @@ table { border-collapse: collapse; }
             }
             if (!window.docx) { alert(t('aNoDocx')); return null; }
             if (window.abenePrepareForExport) window.abenePrepareForExport();
-            const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, Header, Footer, AlignmentType, PageNumber, PageOrientation, ImageRun, ShadingType, PageBreak, BorderStyle } = window.docx;
-            const api = { Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, AlignmentType, ImageRun, ShadingType, PageBreak, BorderStyle };
+            const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, Header, Footer, AlignmentType, PageNumber, PageOrientation, ImageRun, ShadingType, PageBreak, BorderStyle, TableLayoutType, VerticalAlign } = window.docx;
+            const api = { Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, AlignmentType, ImageRun, ShadingType, PageBreak, BorderStyle, TableLayoutType, VerticalAlign };
             const children = [];
             const dpi = (window.PageGeometry && window.PageGeometry.dpi) || 96;
             const pxToTwip = function (px) { return Math.round((Number(px) || 0) * 1440 / dpi); };
+            const geometry = window.PageGeometry || {};
+            const toDocxMargin = function (value, fallback) {
+                const numeric = Number(value);
+                return Number.isFinite(numeric) ? Math.max(0, numeric) : Math.max(0, Number(fallback) || 0);
+            };
+            const docxGutter = Math.max(0, Number(window.abene && window.abene.pageGutter) || 0);
+            const docxMargins = {
+                top: toDocxMargin(geometry.marginTop, pageMargins.top),
+                right: toDocxMargin(geometry.marginRight, pageMargins.right),
+                bottom: toDocxMargin(geometry.marginBottom, pageMargins.bottom),
+                left: toDocxMargin(geometry.marginLeft, pageMargins.left) + docxGutter
+            };
             const docxSrc = document.createElement('div');
             docxSrc.className = 'page';
             if (typeof abeneGetCleanHtml === 'function') docxSrc.innerHTML = abeneGetCleanHtml(editor);
@@ -11367,7 +11453,7 @@ table { border-collapse: collapse; }
                 Array.from(editor.childNodes).forEach(function (n) { docxSrc.appendChild(n.cloneNode(true)); });
             }
             flattenExportDomLocal(docxSrc);
-            docxSrc.style.cssText = 'position:fixed;left:0;top:0;width:' + getPageWidth() + 'px;background:#fff;z-index:0;opacity:1;';
+            docxSrc.style.cssText = 'position:fixed;left:0;top:0;width:' + getPageWidth() + 'px;box-sizing:border-box;padding:' + docxMargins.top + 'px ' + docxMargins.right + 'px ' + docxMargins.bottom + 'px ' + docxMargins.left + 'px;background:#fff;z-index:0;opacity:1;';
             document.body.appendChild(docxSrc);
             if (window.ABENE && window.ABENE.Export && typeof window.ABENE.Export.embedImages === 'function') {
                 try { await window.ABENE.Export.embedImages(docxSrc); } catch (eImg) {}
@@ -11439,7 +11525,7 @@ table { border-collapse: collapse; }
                             TableCell: TableCell, WidthType: WidthType, AlignmentType: AlignmentType,
                             PageNumber: PageNumber, PageOrientation: PageOrientation, ImageRun: ImageRun,
                             children: children, logoRun: logoRun,
-                            pageSize: pageSize, pageMargins: pageMargins, pageOrientation: pageOrientation,
+                            pageSize: pageSize, pageMargins: docxMargins, pageOrientation: pageOrientation,
                             pxToTwip: pxToTwip,
                             headerTpl: tpl, headerFields: fields, headerText: pageHeaderText,
                             footerText: pageFooterText, companyName: coName
@@ -11460,10 +11546,10 @@ table { border-collapse: collapse; }
                                     orientation: pageOrientation === 'landscape' ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT
                                 },
                                 margin: {
-                                    top: pxToTwip(pageMargins.top),
-                                    right: pxToTwip(pageMargins.right),
-                                    bottom: pxToTwip(pageMargins.bottom),
-                                    left: pxToTwip(pageMargins.left)
+                                    top: pxToTwip(docxMargins.top),
+                                    right: pxToTwip(docxMargins.right),
+                                    bottom: pxToTwip(docxMargins.bottom),
+                                    left: pxToTwip(docxMargins.left)
                                 }
                             }
                         },
@@ -13219,27 +13305,27 @@ table { border-collapse: collapse; }
             }
         }, 12000);
     </script>
-    <script src="libs/abene-word-home.js?v=20260921-caret-follow-1"></script>
+    <script src="libs/abene-word-home.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-pagination-engine.js?v=20260915-layout-1"></script>
     <script src="libs/abene-sections.js?v=20260915-hfdist-1"></script>
-    <script src="libs/abene-toolbar.js?v=20260921-caret-recovery-1"></script>
+    <script src="libs/abene-toolbar.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-commands.js?v=20260915-fx-1"></script>
     <script src="libs/abene-notes.js?v=20260915-dark-1"></script>
-    <script src="libs/abene-objects.js?v=20260915-date-1"></script>
-    <script src="libs/abene-modals.js?v=20260920-guardar-2"></script>
+    <script src="libs/abene-objects.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-modals.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-tables.js?v=20260915-sort-1"></script>
     <script src="libs/abene-document.js?v=20260915-vers-1"></script>
     <script src="libs/abene-history.js?v=20260915-outline-1"></script>
-    <script src="libs/abene-export.js?v=20260923-docx-download-4"></script>
-    <script src="libs/abene-modelo.js?v=20260914-meta-1"></script>
-    <script src="libs/abene-comercial.js?v=20261019-quote-import-1"></script>
-    <script src="libs/abene-contabilidade.js?v=20260922-period-1"></script>
-    <script src="libs/abene-arquivo.js?v=20260923-lazy-1"></script>
+    <script src="libs/abene-export.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-modelo.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-comercial.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-contabilidade.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-arquivo.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-phone.js?v=20260920-wordphone-1"></script>
-    <script src="libs/abene-sheets.js?v=20260927-quote-defaults-1"></script>
-    <script src="libs/abene-document-sync.js?v=20260922-multipc-1"></script>
+    <script src="libs/abene-sheets.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-document-sync.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-collab.js?v=20260915-share-1"></script>
-    <script src="libs/abene-gdocs.js?v=20260921-audit1-1"></script>
+    <script src="libs/abene-gdocs.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-pickers.js?v=20260915-modo-2"></script>
     <script src="libs/abene-proof.js?v=20260915-smart-1"></script>
 
