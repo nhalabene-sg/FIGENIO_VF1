@@ -335,69 +335,24 @@
     }
     function insertAtCaret(html) {
         var editor = editorEl();
-        if (!editor) return false;
+        if (!editor) return;
         editor.focus();
         var payload = html + '<span>\u200b</span>';
-        var inserted = false;
         if (window.EditorCommands && window.EditorCommands.useEngine && typeof window.EditorCommands.insertHTML === 'function') {
-            inserted = window.EditorCommands.insertHTML(payload) !== false;
+            window.EditorCommands.insertHTML(payload);
         } else {
-            try { inserted = document.execCommand('insertHTML', false, payload) === true; } catch (e) {}
-        }
-        if (!inserted) {
-            var sel = window.getSelection && window.getSelection();
-            var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
-            var anchor = range && range.commonAncestorContainer;
-            if (range && (anchor === editor || editor.contains(anchor))) {
-                var holder = document.createElement('div');
-                holder.innerHTML = payload;
-                var fragment = document.createDocumentFragment();
-                var last = null;
-                while (holder.firstChild) last = fragment.appendChild(holder.firstChild);
-                range.deleteContents();
-                range.insertNode(fragment);
-                if (last) {
-                    range = range.cloneRange();
-                    range.setStartAfter(last);
-                    range.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(range);
-                }
-                inserted = true;
+            try { document.execCommand('insertHTML', false, payload); } catch (e) {
+                editor.insertAdjacentHTML('beforeend', html);
             }
         }
-        if (inserted) save();
-        return inserted;
+        save();
     }
     var savedImgRange = null;
-    var savedImgView = null;
     function saveImgCaret() {
-        var area = document.getElementById('editorArea');
-        savedImgView = {
-            scrollTop: area ? area.scrollTop : 0,
-            scrollLeft: area ? area.scrollLeft : 0,
-            windowX: window.pageXOffset || 0,
-            windowY: window.pageYOffset || 0
-        };
         var sel = window.getSelection && window.getSelection();
         if (!sel || !sel.rangeCount) return;
         try { savedImgRange = sel.getRangeAt(0).cloneRange(); } catch (e) { savedImgRange = null; }
     }
-    function restoreImgView() {
-        var state = savedImgView;
-        if (!state) return;
-        var restore = function () {
-            var area = document.getElementById('editorArea');
-            if (area) {
-                area.scrollTop = state.scrollTop;
-                area.scrollLeft = state.scrollLeft;
-            }
-            try { window.scrollTo(state.windowX, state.windowY); } catch (e) {}
-        };
-        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(restore);
-        else window.setTimeout(restore, 0);
-    }
-    window.abeneRememberImageInsertPosition = saveImgCaret;
     function restoreImgCaret() {
         var editor = editorEl();
         if (!editor) return;
@@ -445,9 +400,8 @@
             var reader = new FileReader();
             reader.onload = function (e) {
                 shrinkDataUrl(e.target.result, file.type, function (src) {
-                    var inserted = insertAtCaret(picHtml(src, file.name || 'imagem'));
-                    restoreImgView();
-                    resolve(inserted !== false);
+                    insertAtCaret(picHtml(src, file.name || 'imagem'));
+                    resolve(true);
                 });
             };
             reader.onerror = function () { resolve(false); };
@@ -538,7 +492,6 @@
                 shrinkDataUrl(raw, 'image/jpeg', function (src) {
                     restoreImgCaret();
                     insertAtCaret(picHtml(src, tt('capture') || 'Captura', 'max-width:100%;height:auto;'));
-                    restoreImgView();
                     toast(tt('imgInsertedOk') || 'Imagem inserida.');
                 });
             }
@@ -572,31 +525,22 @@
 
     window.abeneInsertPicture = function (src, opts) {
         opts = opts || {};
-        if (!src) return false;
-        var editor = editorEl();
-        var before = editor ? Array.prototype.slice.call(editor.querySelectorAll('.abene-pic')) : [];
+        if (!src) return;
         var w = Number(opts.width) || 0;
         var unit = opts.unit === '%' ? '%' : 'px';
         var style = w > 0
             ? (unit === '%' ? ('width:' + Math.min(100, w) + '%;max-width:100%;height:auto;') : ('width:' + w + 'px;height:auto;'))
             : 'max-width:400px;height:auto;';
-        var inserted = insertAtCaret(picHtml(src, opts.alt || 'imagem', style));
-        if (!inserted) return false;
-        var insertedWrap = null;
-        if (editor) {
-            var pictures = editor.querySelectorAll('.abene-pic');
-            for (var i = 0; i < pictures.length; i++) {
-                if (before.indexOf(pictures[i]) < 0) { insertedWrap = pictures[i]; break; }
-            }
-        }
+        insertAtCaret(picHtml(src, opts.alt || 'imagem', style));
         var wrap = opts.wrap;
         if (wrap && wrap !== 'none' && wrap !== 'inline') {
             setTimeout(function () {
-                if (insertedWrap && editor && editor.contains(insertedWrap)) applyWrap(insertedWrap, wrap);
-                restoreImgView();
+                var editor = editorEl();
+                var pics = editor ? editor.querySelectorAll('.abene-pic') : [];
+                var last = pics.length ? pics[pics.length - 1] : null;
+                if (last) applyWrap(last, wrap);
             }, 40);
-        } else restoreImgView();
-        return true;
+        }
     };
 
     window.setImageWrap = function (type) {

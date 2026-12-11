@@ -73,7 +73,6 @@
             copyAll: 'Copiar como modelo',
             copyRel: 'Copiar só o relatório',
             copyOrc: 'Copiar só o orçamento',
-            editOrcDraft: 'Editar orçamento em rascunho',
             copyRec: 'Copiar só o recibo',
             dlOne: 'Descarregar HTML',
             dlSet: 'Descarregar conjunto (ZIP)',
@@ -166,7 +165,6 @@
             copyAll: 'Copier comme modèle',
             copyRel: 'Copier seulement le rapport',
             copyOrc: 'Copier seulement le devis',
-            editOrcDraft: 'Modifier le brouillon du devis',
             copyRec: 'Copier seulement le reçu',
             dlOne: 'Télécharger HTML',
             dlSet: 'Télécharger l’ensemble (ZIP)',
@@ -259,7 +257,6 @@
             copyAll: 'Copy as template',
             copyRel: 'Copy report only',
             copyOrc: 'Copy quote only',
-            editOrcDraft: 'Edit quote draft',
             copyRec: 'Copy receipt only',
             dlOne: 'Download HTML',
             dlSet: 'Download set (ZIP)',
@@ -352,7 +349,6 @@
             copyAll: 'Copiar como modelo',
             copyRel: 'Copiar solo el informe',
             copyOrc: 'Copiar solo el presupuesto',
-            editOrcDraft: 'Editar borrador del presupuesto',
             copyRec: 'Copiar solo el recibo',
             dlOne: 'Descargar HTML',
             dlSet: 'Descargar conjunto (ZIP)',
@@ -1794,11 +1790,11 @@
             '.arq-tools:not(.is-collapsed) .arq-date-filter{grid-template-columns:1fr!important;gap:3px!important;white-space:normal!important;}' +
             '.arq-tools:not(.is-collapsed) .arq-date-filter input{min-width:0!important;}' +
             '.arq-tools input,.arq-tools select{min-width:0;width:100%;max-width:100%;font-size:16px;min-height:44px;}' +
-            '.arq-tools:not(.is-collapsed) .arq-tool-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:visible;padding-top:4px;grid-column:1/-1;}' +
-            '.arq-tool-actions .arq-btn{min-width:0;white-space:normal;overflow-wrap:anywhere;}' +
-            '.arq-selection-bar{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;padding:6px 8px;gap:6px;overflow-x:hidden;overflow-y:auto;flex-shrink:0;max-height:24dvh;}' +
-            '.arq-selection-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%;}' +
-            '.arq-selection-actions .arq-btn{min-width:0;white-space:normal;overflow-wrap:anywhere;}' +
+            '.arq-tools:not(.is-collapsed) .arq-tool-actions{display:flex;gap:8px;overflow-x:auto;padding-top:4px;grid-column:1/-1;-webkit-overflow-scrolling:touch;scrollbar-width:thin;}' +
+            '.arq-tool-actions .arq-btn{flex:0 0 auto;}' +
+            '.arq-selection-bar{padding:6px 8px;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;flex-shrink:0;max-height:56px;}' +
+            '.arq-selection-actions{flex-wrap:nowrap;}' +
+            '.arq-selection-actions .arq-btn{flex:0 0 auto;}' +
             '.arq-mobile-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#fff;border-bottom:1px solid #d9d9d9;flex:0 0 46px;}' +
             '.arq-mobile-nav button{min-width:0;min-height:46px;border:0;border-bottom:3px solid transparent;background:#fff;color:#475569;font-size:13px;font-weight:600;padding:6px 4px;}' +
             '.arq-mobile-nav button.on{color:' + NAVY + ';border-bottom-color:' + GOLD + ';background:#fff8e8;}' +
@@ -1832,27 +1828,26 @@
             '.arq-top p{display:none;}' +
             '.arq-tools{max-height:28dvh;padding:4px 8px;}' +
             '.arq-tools.is-collapsed{max-height:none;}' +
-            '.arq-selection-bar{max-height:20dvh;padding:4px 8px;}' +
+            '.arq-selection-bar{max-height:48px;padding:4px 8px;}' +
             '.arq-preview iframe,#arqPdfFrame,#arqPdfFrame.show{min-height:110px;}' +
             '.arq-mobile-nav{flex-basis:42px;}.arq-mobile-nav button{min-height:42px;font-size:12px;}' +
             '.arq-mobile-back{min-height:44px;padding:2px 8px;}' +
             '}' +
 '@media(max-width:960px) and (max-height:480px) and (orientation:landscape){' +
             '.arq-top{flex-wrap:nowrap;padding:5px 8px;}.arq-top p{display:none;}.arq-top-actions{width:auto;margin-left:auto;display:flex;flex-wrap:nowrap;}' +
-            '.arq-tools{display:grid;grid-template-columns:minmax(0,1fr);overflow-x:hidden;padding:4px 8px;max-height:32dvh;overflow-y:auto;align-items:center;}' +
+            '.arq-tools{display:flex;flex-wrap:nowrap;overflow-x:auto;padding:4px 8px;max-height:none;-webkit-overflow-scrolling:touch;align-items:center;}' +
             '.arq-tools.is-collapsed{display:flex;}' +
             '.arq-tools-toggle{flex:0 0 auto;min-height:36px;}' +
             '.arq-tools.is-collapsed .arq-tool-actions,.arq-tools.is-collapsed .arq-date-filter,.arq-tools.is-collapsed #arqType,.arq-tools.is-collapsed label:has(#arqDoneOnly){display:none!important;}' +
-            '.arq-tools:not(.is-collapsed) .arq-tool-filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:0;align-items:center;}' +
-            '.arq-tools:not(.is-collapsed) .arq-tool-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:4px 0;align-items:stretch;}' +
+            '.arq-tools:not(.is-collapsed) .arq-tool-filters,.arq-tools:not(.is-collapsed) .arq-tool-actions{display:flex;flex:0 0 auto;gap:6px;padding:0;align-items:center;}' +
             '.arq-tool-filters #arqSearch{width:160px;}.arq-tool-filters label{min-height:36px;}' +
             '.arq-tools input,.arq-tools select{width:140px;min-height:36px;font-size:14px;}.arq-date-filter{display:flex!important;grid-template-columns:none!important;gap:4px!important;}' +
             '.arq-date-filter input{width:128px!important;}.arq-btn{min-height:36px;padding:6px 10px;}' +
-            '.arq-selection-bar{min-height:40px;max-height:20dvh;padding:4px 8px;}.arq-mobile-nav{flex-basis:40px;}.arq-mobile-nav button{min-height:40px;}' +
+            '.arq-selection-bar{min-height:40px;padding:4px 8px;}.arq-mobile-nav{flex-basis:40px;}.arq-mobile-nav button{min-height:40px;}' +
             '.arq-pane-back{min-height:36px;}' +
             '.arq-body>.arq-col{padding-bottom:4px;}' +
             '}' +
-'@media(max-width:400px){.arq-top p{display:none;}.arq-top-actions{width:auto;margin-left:auto;}.arq-top-actions .arq-btn{padding:6px 9px;font-size:12px;}.arq-tools{padding:6px 8px;}.arq-tool-actions{padding-top:6px;}.arq-selection-actions{grid-template-columns:repeat(2,minmax(0,1fr));}.arq-selection-summary{position:sticky;left:0;background:#eef2f7;padding-right:4px;}.arq-mobile-nav button{font-size:12px;padding:6px 2px;}.arq-tools-toggle{font-size:11px;padding:8px 8px;}}';
+'@media(max-width:400px){.arq-top p{display:none;}.arq-top-actions{width:auto;margin-left:auto;}.arq-top-actions .arq-btn{padding:6px 9px;font-size:12px;}.arq-tools{padding:6px 8px;}.arq-tool-actions{padding-top:6px;}.arq-selection-summary{position:sticky;left:0;background:#eef2f7;padding-right:4px;}.arq-mobile-nav button{font-size:12px;padding:6px 2px;}.arq-tools-toggle{font-size:11px;padding:8px 8px;}}';
     }
     function archivePanelHtml() {
         return '<div class="arq-archive-panel" id="arqArchivePanel">' +
@@ -2899,7 +2894,6 @@
         } else {
             actions = '<div class="arq-actions">' +
                 '<button type="button" class="arq-btn primary" data-act="open">' + esc((e.concluded || protectedEntry) ? tr('openView') : tr('openModify')) + '</button>' +
-                (!e.readOnlyOrigin && !e.concluded && !protectedEntry && canOrc ? '<button type="button" class="arq-btn gold" data-act="edit-orc-draft">' + esc(tr('editOrcDraft')) + '</button>' : '') +
                 '<button type="button" class="arq-btn gold" data-act="copy">' + esc(tr('copyAsNew')) + '</button>' +
                 (canRel ? '<button type="button" class="arq-btn" data-act="copy-rel">' + esc(tr('copyRel')) + '</button>' : '') +
                 (canOrc ? '<button type="button" class="arq-btn" data-act="copy-orc">' + esc(tr('copyOrc')) + '</button>' : '') +
@@ -3281,13 +3275,6 @@
                 return;
             }
             if (applyToEditor(e.html, e.name, false, false, e.id)) toast(tr('opened'));
-            return;
-        }
-        if (act === 'edit-orc-draft') {
-            if (e.deletedAt || e.concluded || e.protected || e.readOnlyOrigin || !e.hasDevis) return;
-            if (!confirm(tr('confirmOpen'))) return;
-            if (!applyToEditor(e.html, e.name, false, false, e.id)) return;
-            if (typeof window.editCurrentDevisDraft === 'function') window.editCurrentDevisDraft();
             return;
         }
         if (act === 'trash') {

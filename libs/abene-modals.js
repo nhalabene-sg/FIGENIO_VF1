@@ -11,47 +11,18 @@
     function editorEl() { return document.getElementById('editor'); }
     function insertViaCommands(html) {
         if (window.EditorCommands && window.EditorCommands.useEngine && typeof window.EditorCommands.insertHTML === 'function') {
-            return window.EditorCommands.insertHTML(html) !== false;
+            return window.EditorCommands.insertHTML(html);
         }
         var editor = editorEl();
-        if (!editor) return false;
-        editor.focus();
-        var before = editor.innerHTML;
-        var inserted = false;
-        try { inserted = document.execCommand('insertHTML', false, html) === true; } catch (e) {}
-        if (!inserted && editor.innerHTML !== before) inserted = true;
-        if (!inserted) {
-            var sel = window.getSelection && window.getSelection();
-            var range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
-            var anchor = range && range.commonAncestorContainer;
-            if (!range || !(anchor === editor || editor.contains(anchor))) return false;
-            var holder = document.createElement('div');
-            holder.innerHTML = html;
-            var fragment = document.createDocumentFragment();
-            var last = null;
-            while (holder.firstChild) last = fragment.appendChild(holder.firstChild);
-            range.deleteContents();
-            range.insertNode(fragment);
-            if (last) {
-                range = range.cloneRange();
-                range.setStartAfter(last);
-                range.collapse(true);
-                sel.removeAllRanges();
-                sel.addRange(range);
-            }
-            inserted = true;
+        if (editor) editor.focus();
+        try { document.execCommand('insertHTML', false, html); } catch (e) {
+            if (editor) editor.insertAdjacentHTML('beforeend', html);
         }
-        return inserted;
     }
     var savedRange = null;
     function saveCaret() {
         var sel = window.getSelection();
-        var editor = editorEl();
-        if (sel && sel.rangeCount && editor &&
-            (sel.anchorNode === editor || editor.contains(sel.anchorNode)) &&
-            (sel.focusNode === editor || editor.contains(sel.focusNode))) {
-            savedRange = sel.getRangeAt(0).cloneRange();
-        }
+        if (sel && sel.rangeCount) savedRange = sel.getRangeAt(0).cloneRange();
     }
     function restoreCaret() {
         var editor = editorEl();
@@ -180,11 +151,8 @@
 
     window.openInsertImageModal = function () {
         closeFly();
-        if (typeof window.abeneRememberImageInsertPosition === 'function') window.abeneRememberImageInsertPosition();
         if (typeof openGenericModal !== 'function') return;
-        savedRange = null;
         saveCaret();
-        if (!savedRange && typeof window.abeneRestoreInsertPoint === 'function' && window.abeneRestoreInsertPoint()) saveCaret();
         window._abeneImgFileData = '';
         window._abeneImgFileName = '';
         openGenericModal(tt('imgInsert'),
@@ -258,18 +226,13 @@
             } else if (typeof showToast === 'function') showToast(tt('aBadUrl'));
             return;
         }
-        restoreCaret();
-        var inserted = false;
-        if (typeof window.abeneInsertPicture === 'function') {
-            inserted = window.abeneInsertPicture(src, { width: width, unit: unit, wrap: wrap, alt: window._abeneImgFileName || '' }) !== false;
-        } else {
-            inserted = insertViaCommands('<img data-illustration="true" src="' + esc(src) + '" style="max-width:400px;height:auto;" alt="">') !== false;
-        }
-        if (!inserted) {
-            if (typeof showToast === 'function') showToast(tt('imgInsertFailed'));
-            return;
-        }
         if (typeof closeModal === 'function') closeModal('genericModal');
+        restoreCaret();
+        if (typeof window.abeneInsertPicture === 'function') {
+            window.abeneInsertPicture(src, { width: width, unit: unit, wrap: wrap, alt: window._abeneImgFileName || '' });
+        } else {
+            insertViaCommands('<img data-illustration="true" src="' + esc(src) + '" style="max-width:400px;height:auto;" alt="">');
+        }
         window._abeneImgFileData = '';
     };
     window.insertOnlineImage = function () {

@@ -1041,9 +1041,6 @@
         insertPointRange = range.cloneRange();
         if (typeof saveUndoState === 'function') saveUndoState();
         if (typeof window.abeneSchedulePageFlow === 'function') window.abeneSchedulePageFlow(true);
-        if (selector.indexOf('toc') >= 0 && typeof window.updateAllFields === 'function') {
-            window.updateAllFields({ silent: true });
-        }
         try { inserted.scrollIntoView({ block: 'nearest' }); } catch (eScr) {}
         return true;
     }
