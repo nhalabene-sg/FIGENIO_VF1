@@ -1368,6 +1368,7 @@
             font-family: 'Segoe UI', sans-serif;
         }
         .abene-tbox-body {
+            display: block;
             padding: 8px 10px;
             min-height: 40px;
             outline: none;
@@ -5499,12 +5500,27 @@
         }
 
         /* Word téléphone — UX additive (P15). Ne touche pas Arquivo #7 / desktop. */
+        /* Cellules de tableau : un mot plus long que la colonne (colonnes étroites, mode 2 colonnes,
+           téléphone) passe à la ligne au lieu de chevaucher la cellule voisine. */
+        #editor td, #editor th, .page td, .page th, .abene-export-root td, .abene-export-root th { overflow-wrap: anywhere; }
         /* Téléphone : l'onglet métier (rapport, devis, reçu) vient juste après Base
            pour ne pas devoir le chercher au bout du ruban; la taille de police reste lisible. */
         body.abene-phone #menuTabs { display: flex; }
         body.abene-phone #menuTabs button[data-tab="home"] { order: -2; }
         body.abene-phone #menuTabs button[data-tab="devis"] { order: -1; font-weight: 700; }
         body.abene-phone #fontSize { min-width: 44px; }
+        .phone-only-btn { display: none; }
+        body.abene-phone .phone-only-btn {
+            display: inline-flex; align-items: center; border: 0; border-radius: 4px; cursor: pointer;
+            background: rgba(255,255,255,.18); color: inherit; font-size: 12px; padding: 3px 8px; margin-left: 6px; white-space: nowrap;
+        }
+        /* Téléphone, vue « Texto grande » : texte à taille réelle sur toute la largeur. */
+        body.abene-phone.abene-web-layout #pageContainer { transform: none !important; width: 100% !important; }
+        body.abene-phone.abene-web-layout .page.view-web {
+            width: 100% !important; max-width: none !important; padding: 16px 14px 40vh !important;
+            margin: 0 !important; box-shadow: none; min-height: 70vh;
+        }
+        body.abene-phone.abene-web-layout #editor img, body.abene-phone.abene-web-layout #editor table { max-width: 100% !important; }
         /* Onglet Relatório/Orçamento sur téléphone : toutes les commandes visibles en grille
            (devis, reçu, aperçus, PDF, DOCX, comptable, Arquivo) au lieu d'une bande de 2000 px. */
         body.abene-phone .ribbon:has(#tab-devis.active) { height: auto !important; max-height: 38vh; }
@@ -6746,6 +6762,7 @@
             <div class="status-group status-doc">
                 <span class="status-page-jump" onclick="jumpToPageFromStatus()" data-i18n-title="gotoPage" title="Ir para a página"><span data-i18n="statusPage">Página</span> <span id="pageNum">1</span> <span data-i18n="statusOf">de</span> <span id="totalPages">1</span></span>
                 <span id="saveStatus">Modificado</span>
+                <button type="button" id="phoneViewToggle" class="phone-only-btn" onclick="abeneTogglePhoneView && abeneTogglePhoneView()">Aa Texto grande</button>
             </div>
             <div class="status-group status-cloud">
                 <span id="sheetsSyncStatus" onclick="openCompanySettings()" style="cursor:pointer;font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
@@ -7571,7 +7588,7 @@
     <input type="file" id="fileInput" style="display:none" accept=".html,.htm,.txt,.docx,.json" onchange="loadFile(event)">
     <input type="file" id="imageInput" style="display:none" accept="image/*" multiple onchange="handleImageUpload(event)">
 
-    <script src="libs/abene-i18n.js?v=20261211-pret-1"></script>
+    <script src="libs/abene-i18n.js?v=20261211-word-1"></script>
     <script src="libs/abene-tips.js?v=20260915-cite-1"></script>
     <script src="libs/abene-tips-mobile.js?v=20260923-mobile-tip-1"></script>
     <script src="libs/abene-page-geometry.js?v=20260914-review-1"></script>
@@ -11176,6 +11193,115 @@ table { border-collapse: collapse; }
             } catch (e) { return null; }
         }
 
+        /* ---- Word export extras (2026-12-11): real footnotes, shapes as images, text boxes,
+           and section features that docx.js does not write (columns, page border, watermark). ---- */
+        window._abeneDocxFootnotes = null;
+        window._abeneDocxRasters = {};
+        async function abeneDocxPrepareRasters() {
+            window._abeneDocxFootnotes = null;
+            window._abeneDocxRasters = {};
+            var shapes = editor ? editor.querySelectorAll('.abene-shape svg') : [];
+            var n = 0;
+            for (const svg of Array.from(shapes)) {
+                try {
+                    var host = svg.closest('.abene-shape');
+                    var r = host.getBoundingClientRect();
+                    var w = Math.max(16, Math.round(r.width || parseFloat(host.style.width) || 100));
+                    var h = Math.max(16, Math.round(r.height || parseFloat(host.style.height) || 100));
+                    var clone = svg.cloneNode(true);
+                    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                    clone.setAttribute('width', String(w));
+                    clone.setAttribute('height', String(h));
+                    var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+                    var img = await new Promise(function (resolve, reject) {
+                        var im = new Image();
+                        im.onload = function () { resolve(im); };
+                        im.onerror = reject;
+                        im.src = url;
+                    });
+                    var canvas = document.createElement('canvas');
+                    canvas.width = w * 2;
+                    canvas.height = h * 2;
+                    var ctx2 = canvas.getContext('2d');
+                    ctx2.scale(2, 2);
+                    ctx2.drawImage(img, 0, 0, w, h);
+                    var id = 'r' + (++n);
+                    host.setAttribute('data-abene-rid', id);
+                    window._abeneDocxRasters[id] = { src: canvas.toDataURL('image/png'), w: w, h: h };
+                } catch (eR) {}
+            }
+        }
+        async function abeneDocxFinalize(blob) {
+            try {
+                if (!blob || !window.JSZip) return blob;
+                var cols = String((window.abene && window.abene.pageColumns) || '1');
+                var border = editor ? (editor.getAttribute('data-abene-page-border') || (window.abene && window.abene.pageBorder) || '') : '';
+                var wm = editor ? (editor.getAttribute('data-abene-wm') || '') : '';
+                var wmColor = editor ? (editor.getAttribute('data-abene-wm-color') || '#c0c0c0') : '#c0c0c0';
+                if (cols === '1' && !border && !wm) return blob;
+                var zip = await window.JSZip.loadAsync(blob);
+                var docXml = await zip.file('word/document.xml').async('string');
+                var bmap = { thin: ['single', 4], med: ['single', 12], thick: ['single', 24], dash: ['dashed', 8], double: ['double', 6] };
+                docXml = docXml.replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g, function (sect) {
+                    if (cols === '2' || cols === '3') {
+                        sect = sect.replace(/<w:cols\b[^>]*\/>/g, '').replace(/<w:cols\b[\s\S]*?<\/w:cols>/g, '');
+                        var colsXml = '<w:cols w:num="' + cols + '" w:space="567"/>';
+                        var m = sect.match(/<w:(formProt|vAlign|noEndnote|titlePg|textDirection|bidi|rtlGutter|docGrid|printerSettings)\b/);
+                        sect = m ? sect.replace(m[0], colsXml + m[0]) : sect.replace('</w:sectPr>', colsXml + '</w:sectPr>');
+                    }
+                    if (border && bmap[border] && !/<w:pgBorders/.test(sect)) {
+                        var b = bmap[border];
+                        var side = function (tag) { return '<w:' + tag + ' w:val="' + b[0] + '" w:sz="' + b[1] + '" w:space="24" w:color="333333"/>'; };
+                        var pb = '<w:pgBorders w:offsetFrom="page">' + side('top') + side('left') + side('bottom') + side('right') + '</w:pgBorders>';
+                        sect = /<w:pgMar\b[^>]*\/>/.test(sect) ? sect.replace(/(<w:pgMar\b[^>]*\/>)/, '$1' + pb) : sect;
+                    }
+                    return sect;
+                });
+                zip.file('word/document.xml', docXml);
+                if (wm) {
+                    var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+                    var hex = /^#?[0-9a-f]{6}$/i.test(wmColor) ? ('#' + wmColor.replace('#', '')) : '#c0c0c0';
+                    var files = Object.keys(zip.files).filter(function (f) { return /^word\/header\d*\.xml$/.test(f); });
+                    for (var i = 0; i < files.length; i++) {
+                        var hx = await zip.file(files[i]).async('string');
+                        if (/PowerPlusWaterMarkObject/.test(hx) || !/xmlns:v=/.test(hx)) continue;
+                        var vml = '<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:pict>' +
+                            '<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e">' +
+                            '<v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas>' +
+                            '<v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/>' +
+                            '<v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>' +
+                            '<v:shape id="PowerPlusWaterMarkObject' + (i + 1) + '" o:spid="_x0000_s20' + (50 + i) + '" type="#_x0000_t136" ' +
+                            'style="position:absolute;margin-left:0;margin-top:0;width:440pt;height:110pt;rotation:315;z-index:-251654144;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" ' +
+                            'o:allowincell="f" fillcolor="' + hex + '" stroked="f"><v:fill opacity=".45"/>' +
+                            '<v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="' + esc(wm) + '"/></v:shape>' +
+                            '</w:pict></w:r></w:p>';
+                        hx = hx.replace(/(<w:hdr\b[^>]*>)/, '$1' + vml);
+                        zip.file(files[i], hx);
+                    }
+                }
+                return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+            } catch (eF) {
+                return blob;
+            }
+        }
+        function abeneWordArtRun(el, TextRun) {
+            var st = getComputedStyle(el);
+            var color = cssColorToHex(st.color);
+            var style = el.getAttribute('data-wa-style') || '';
+            if (!color || color === '000000' || /transparent|rgba\(0, 0, 0, 0\)/.test(st.color) || style === 'fill' || style === 'outline') {
+                color = style === 'gold' ? 'C9A84C' : '2B579A';
+            }
+            var pt = (parseFloat(st.fontSize) || 37) * 72 / 96;
+            return new TextRun({
+                text: String(el.getAttribute('data-wordart-text') || el.textContent || '').trim() || ' ',
+                font: 'Calibri', bold: true, size: Math.round(pt * 2), color: color,
+                shadow: style === 'blue' || style === 'gold' ? { type: 'clear', fill: 'auto', color: 'auto' } : undefined
+            });
+        }
+        window.abeneWordArtRun = abeneWordArtRun;
+        window.abeneDocxPrepareRasters = abeneDocxPrepareRasters;
+        window.abeneDocxFinalize = abeneDocxFinalize;
+
         function docxRuns(node, TextRun, ImageRun) {
             const runs = [];
             node.childNodes.forEach(child => {
@@ -11197,6 +11323,40 @@ table { border-collapse: collapse; }
                 }
                 if (child.nodeType !== Node.ELEMENT_NODE) return;
                 if (child.classList.contains('page-decoration') || child.classList.contains('abene-page-flow') || child.classList.contains('abene-img-anchor')) return;
+                if (child.classList.contains('abene-obj-resize') || child.classList.contains('abene-tbox-bar')) return;
+                if (child.classList.contains('abene-shape')) {
+                    const rs = window._abeneDocxRasters && window._abeneDocxRasters[child.getAttribute('data-abene-rid')];
+                    if (rs) {
+                        const im = document.createElement('img');
+                        im.src = rs.src;
+                        im.setAttribute('width', String(rs.w));
+                        im.setAttribute('height', String(rs.h));
+                        const irs = docxImageRun(im, ImageRun);
+                        if (irs) runs.push(irs);
+                    }
+                    return;
+                }
+                if (child.hasAttribute && child.hasAttribute('data-wordart')) {
+                    runs.push(abeneWordArtRun(child, TextRun));
+                    return;
+                }
+                if (child.classList.contains('abene-tbox')) {
+                    const tbBody = child.querySelector('.abene-tbox-body');
+                    const tbText = String((tbBody ? tbBody.innerText : child.innerText) || '').replace(/\s+/g, ' ').trim();
+                    if (tbText) runs.push(new TextRun({ text: ' ' + tbText + ' ', font: 'Calibri', size: 22, border: { style: 'single', size: 6, color: '2B579A', space: 4 } }));
+                    return;
+                }
+                if (child.classList.contains('abene-fn-ref') && window.docx && window.docx.FootnoteReferenceRun) {
+                    const fnN = parseInt(child.getAttribute('data-fn'), 10);
+                    const fnSrc = fnN ? document.getElementById('fn-' + fnN) : null;
+                    if (fnN && fnSrc) {
+                        const fnText = String(fnSrc.textContent || '').replace(/^\s*\d+\s*/, '').trim() || ' ';
+                        window._abeneDocxFootnotes = window._abeneDocxFootnotes || {};
+                        window._abeneDocxFootnotes[fnN] = { children: [new window.docx.Paragraph({ children: [new TextRun({ text: fnText, font: 'Calibri', size: 18 })] })] };
+                        runs.push(new window.docx.FootnoteReferenceRun(fnN));
+                        return;
+                    }
+                }
                 if (child.tagName === 'IMG') {
                     const ir = docxImageRun(child, ImageRun);
                     if (ir) runs.push(ir);
@@ -11296,6 +11456,10 @@ table { border-collapse: collapse; }
             if (node.classList.contains('page-decoration') || node.classList.contains('abene-page-flow') || node.classList.contains('watermark') || node.classList.contains('abene-img-anchor')) return;
             if (node.classList.contains('page-break-marker') || node.classList.contains('abene-section-break')) {
                 if (PageBreak) children.push(new Paragraph({ children: [new PageBreak()] }));
+                return;
+            }
+            if (node.hasAttribute && node.hasAttribute('data-wordart')) {
+                children.push(new Paragraph({ spacing: { before: 120, after: 120 }, children: [abeneWordArtRun(node, TextRun)] }));
                 return;
             }
             if (node.tagName === 'TABLE') {
@@ -11469,6 +11633,7 @@ table { border-collapse: collapse; }
 
         /* Constrói o blob DOCX (reutilizado por exportar e Abrir no Google Docs). */
         async function buildDocxBlob() {
+            try { await abeneDocxPrepareRasters(); } catch (ePrep) {}
             if (!window.docx && typeof window.abeneEnsureLibrary === 'function') {
                 try { await window.abeneEnsureLibrary('docx'); } catch (eDocxLoad) {}
             }
@@ -11504,7 +11669,8 @@ table { border-collapse: collapse; }
                 try { await window.ABENE.Export.embedImages(docxSrc); } catch (eImg) {}
             }
             var brandImg = docxSrc.querySelector('.gr-brand-mark, .abene-body-logo-img, .abene-cover-logo, .abene-tp-logo');
-            docxSrc.childNodes.forEach(node => docxPushBlock(node, children, api));
+            /* Static copy: a block handler may move its node, and a live NodeList would then skip the next block. */
+            Array.from(docxSrc.childNodes).forEach(node => docxPushBlock(node, children, api));
             if (docxSrc.parentNode) docxSrc.parentNode.removeChild(docxSrc);
             if (!children.length) children.push(new Paragraph({ children: [new TextRun({ text: ' ', font: 'Calibri' })] }));
             const headerChildren = [];
@@ -11575,13 +11741,14 @@ table { border-collapse: collapse; }
                             headerTpl: tpl, headerFields: fields, headerText: pageHeaderText,
                             footerText: pageFooterText, companyName: coName
                         });
-                        if (secBlob) return secBlob;
+                        if (secBlob) return await abeneDocxFinalize(secBlob);
                     } catch (eSec) {}
                 }
                 for (var ci = children.length - 1; ci >= 0; ci--) {
                     if (children[ci] && children[ci]._abeneSection) children.splice(ci, 1);
                 }
                 const doc = new Document({
+                    footnotes: window._abeneDocxFootnotes || undefined,
                     sections: [{
                         properties: {
                             page: {
@@ -11608,7 +11775,7 @@ table { border-collapse: collapse; }
                 const doc = new Document({ sections: [{ children: children }] });
                 blob = await Packer.toBlob(doc);
             }
-            return blob;
+            return await abeneDocxFinalize(blob);
         }
         window.buildDocxBlob = buildDocxBlob;
 
@@ -13353,20 +13520,20 @@ table { border-collapse: collapse; }
     <script src="libs/abene-word-home.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-pagination-engine.js?v=20260915-layout-1"></script>
     <script src="libs/abene-sections.js?v=20260915-hfdist-1"></script>
-    <script src="libs/abene-toolbar.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-toolbar.js?v=20261211-word-2"></script>
     <script src="libs/abene-commands.js?v=20260915-fx-1"></script>
     <script src="libs/abene-notes.js?v=20260915-dark-1"></script>
-    <script src="libs/abene-objects.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-objects.js?v=20261211-word-2"></script>
     <script src="libs/abene-modals.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-tables.js?v=20260915-sort-1"></script>
     <script src="libs/abene-document.js?v=20260915-vers-1"></script>
     <script src="libs/abene-history.js?v=20260915-outline-1"></script>
-    <script src="libs/abene-export.js?v=20261211-pret-3"></script>
+    <script src="libs/abene-export.js?v=20261211-word-5"></script>
     <script src="libs/abene-modelo.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-comercial.js?v=20261211-pret-1"></script>
     <script src="libs/abene-contabilidade.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-arquivo.js?v=20261210-fusion-1"></script>
-    <script src="libs/abene-phone.js?v=20260920-wordphone-1"></script>
+    <script src="libs/abene-phone.js?v=20261211-word-2"></script>
     <script src="libs/abene-sheets.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-document-sync.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-collab.js?v=20260915-share-1"></script>

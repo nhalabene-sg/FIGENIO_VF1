@@ -592,7 +592,9 @@
             editor.focus();
             var n = nextNoteNum('.abene-fn-ref');
             var html = '<sup class="abene-fn-ref" data-fn="' + n + '"><a href="#fn-' + n + '">' + n + '</a></sup>';
-            try { document.execCommand('insertHTML', false, html); } catch (e) {}
+            /* Insert the reference node directly: Chrome's insertHTML mangles <sup><a>…</a></sup>
+               into a nested link with the number twice ("11" in Word/PDF). */
+            void html;
             var ref = editor.querySelector('.abene-fn-ref[data-fn="' + n + '"]');
             if (!ref) {
                 var sel = window.getSelection();
@@ -602,8 +604,15 @@
                 wrap.setAttribute('data-fn', String(n));
                 wrap.innerHTML = '<a href="#fn-' + n + '">' + n + '</a>';
                 try {
-                    if (range && editor.contains(range.startContainer)) range.insertNode(wrap);
-                    else editor.appendChild(wrap);
+                    if (range && editor.contains(range.startContainer)) {
+                        range.collapse(false);
+                        range.insertNode(wrap);
+                        var after = document.createRange();
+                        after.setStartAfter(wrap);
+                        after.collapse(true);
+                        sel.removeAllRanges();
+                        sel.addRange(after);
+                    } else editor.appendChild(wrap);
                 } catch (err2) { editor.appendChild(wrap); }
                 ref = wrap;
             }
@@ -632,7 +641,9 @@
             editor.focus();
             var n = nextNoteNum('.abene-en-ref');
             var html = '<sup class="abene-en-ref" data-en="' + n + '"><a href="#en-' + n + '">e' + n + '</a></sup>';
-            try { document.execCommand('insertHTML', false, html); } catch (e) {}
+            /* Insert the reference node directly: Chrome's insertHTML mangles <sup><a>…</a></sup>
+               into a nested link with the number twice ("11" in Word/PDF). */
+            void html;
             var ref = editor.querySelector('.abene-en-ref[data-en="' + n + '"]');
             if (!ref) {
                 var sel = window.getSelection();
@@ -642,8 +653,15 @@
                 wrap.setAttribute('data-en', String(n));
                 wrap.innerHTML = '<a href="#en-' + n + '">e' + n + '</a>';
                 try {
-                    if (range && editor.contains(range.startContainer)) range.insertNode(wrap);
-                    else editor.appendChild(wrap);
+                    if (range && editor.contains(range.startContainer)) {
+                        range.collapse(false);
+                        range.insertNode(wrap);
+                        var after = document.createRange();
+                        after.setStartAfter(wrap);
+                        after.collapse(true);
+                        sel.removeAllRanges();
+                        sel.addRange(after);
+                    } else editor.appendChild(wrap);
                 } catch (err2) { editor.appendChild(wrap); }
                 ref = wrap;
             }
@@ -1276,7 +1294,7 @@
         if (!editor) return [];
         var sel = 'h1, h2, h3, h4, h5, h6, .abene-title, .abene-subtitle, .abene-h1, .abene-h2, .abene-h3, .abene-h4, .abene-h5, .abene-h6, .abene-h7, .abene-h8, .abene-h9, [data-abene-style="title"], [data-abene-style="subtitle"], [data-abene-style="h1"], [data-abene-style="h2"], [data-abene-style="h3"], [data-abene-style="h4"], [data-abene-style="h5"], [data-abene-style="h6"], [data-abene-style="h7"], [data-abene-style="h8"], [data-abene-style="h9"]';
         return Array.from(editor.querySelectorAll(sel)).filter(function (h) {
-            if (h.closest('[data-abene-block="cover"], [data-abene-block="titlepage"], [data-abene-block="toc"], .field-toc, [data-field-type="toc"], [data-figures-index], [data-illustrations-index], [data-tables-index], [data-index], [data-bibliography]')) return false;
+            if (h.closest('[data-abene-block="cover"], [data-abene-block="titlepage"], [data-abene-block="toc"], .field-toc, [data-field-type="toc"], [data-figures-index], [data-illustrations-index], [data-tables-index], [data-index], [data-bibliography], .abene-notes, [data-abene-notes]')) return false;
             return !!String(h.textContent || '').trim();
         });
     }

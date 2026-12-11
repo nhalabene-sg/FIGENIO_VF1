@@ -624,6 +624,16 @@
     function emitFigure(node, children, api) {
         var pic = node.classList.contains('abene-pic') ? node : node.querySelector('.abene-pic');
         var img = (pic || node).querySelector('img');
+        if (!img && pic && pic.classList.contains('abene-shape')) {
+            /* Shapes are SVG; buildDocxBlob rasterised them to PNG beforehand. */
+            var rs = root._abeneDocxRasters && root._abeneDocxRasters[pic.getAttribute('data-abene-rid')];
+            if (rs) {
+                img = document.createElement('img');
+                img.src = rs.src;
+                img.setAttribute('width', String(rs.w));
+                img.setAttribute('height', String(rs.h));
+            }
+        }
         var cap = (pic || node).querySelector('.abene-caption, [data-caption-for]');
         var ir = img && typeof root.docxImageRun === 'function' ? root.docxImageRun(img, api.ImageRun) : null;
         if (ir) {
@@ -1586,7 +1596,7 @@
                 children: items
             };
         });
-        return ctx.Packer.toBlob(new ctx.Document({ sections: sections }));
+        return ctx.Packer.toBlob(new ctx.Document({ sections: sections, footnotes: root._abeneDocxFootnotes || undefined }));
     }
 
         function notifyDocxLimitsOnce(opts) {
@@ -1643,6 +1653,7 @@ function pdfOptions(g, filename) {
                     box.querySelectorAll('.page-footer-zone').forEach(function (el) {
                         el.style.setProperty('--hf-seam', '0px');
                     });
+                    fixSplitWordCells(box, doc);
                     box.querySelectorAll('.page-gap-band').forEach(function (el) {
                         el.style.display = 'none';
                     });
@@ -1866,11 +1877,44 @@ function pdfOptions(g, filename) {
         });
     }
 
+    /* html2canvas does not understand overflow-wrap:anywhere: a word the browser split
+       inside a narrow table cell was drawn on the wrong line. For those cells use
+       word-break:break-all, which html2canvas renders letter by letter. */
+    function fixSplitWordCells(box, doc) {
+        if (!box || !box.querySelectorAll) return;
+        doc = doc || document;
+        box.querySelectorAll('td, th').forEach(function (cell) {
+            try {
+                if (cell.scrollWidth > cell.clientWidth + 1) {
+                    cell.style.setProperty('word-break', 'break-all', 'important');
+                    return;
+                }
+                var walker = doc.createTreeWalker(cell, 4);
+                var node;
+                while ((node = walker.nextNode())) {
+                    var re = /\S+/g;
+                    var m;
+                    while ((m = re.exec(node.data))) {
+                        var rg = doc.createRange();
+                        rg.setStart(node, m.index);
+                        rg.setEnd(node, m.index + m[0].length);
+                        var rects = rg.getClientRects();
+                        if (rects.length > 1 && Math.abs(rects[0].top - rects[rects.length - 1].top) > 2) {
+                            cell.style.setProperty('word-break', 'break-all', 'important');
+                            return;
+                        }
+                    }
+                }
+            } catch (eCell) {}
+        });
+    }
+
     function renderPagedPdf(tree, g) {
         flattenExportDom(tree);
         sanitizeExportRoot(tree);
         showCaptureRoot(tree, g);
         return afterLayout().then(function () {
+            fixSplitWordCells(tree, document);
             return captureSheets(tree, g);
         }).then(function (canvases) {
             if (!canvases.length) throw new Error('blank-canvas');
@@ -2245,6 +2289,11 @@ function pdfOptions(g, filename) {
     function wrapDocxPrep(origFn) {
         return async function () {
             if (!useEngine) return origFn.apply(this, arguments);
+            /* Rasterise shapes on the live editor before its HTML is copied for export,
+               so the copy keeps the data-abene-rid links to the PNG versions. */
+            if (typeof root.abeneDocxPrepareRasters === 'function') {
+                try { await root.abeneDocxPrepareRasters(); } catch (eRas) {}
+            }
             wrapImageRun();
             wrapPushBlock();
             prepare();

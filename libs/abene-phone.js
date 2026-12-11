@@ -109,11 +109,24 @@
         }
         var area = document.getElementById('editorArea');
         if (!area) return;
+        if (document.body.classList.contains('abene-web-layout')) {
+            /* "Texto grande": text at its real size across the phone width. */
+            userZoomed = false;
+            if (typeof window.setZoom === 'function') window.setZoom(100);
+            return;
+        }
         var avail = Math.max(180, area.clientWidth - 16);
         var pct = Math.max(30, Math.min(100, Math.floor((avail / pageW()) * 100)));
         userZoomed = false;
         if (typeof window.setZoom === 'function') window.setZoom(pct);
         else layoutPhoneZoom();
+    }
+    function syncPhoneViewBtn() {
+        var b = document.getElementById('phoneViewToggle');
+        if (!b) return;
+        var web = document.body.classList.contains('abene-web-layout');
+        var tr = function (k, d) { return (typeof window.t === 'function' && window.t(k) && window.t(k) !== k) ? window.t(k) : d; };
+        b.textContent = web ? ('📄 ' + tr('phoneViewPage', 'Página')) : ('Aa ' + tr('phoneViewText', 'Texto grande'));
     }
     function clampEl(el) {
         if (!el || el.id === 'abeneExportRoot') return;
@@ -641,6 +654,42 @@
         requestAnimationFrame(function () {
             setTimeout(function () { fitPageToPhone(false); }, 80);
         });
+        if (typeof window.setViewMode === 'function' && !window.setViewMode._abenePhone) {
+            var origView = window.setViewMode;
+            window.setViewMode = function (mode) {
+                var out = origView.apply(this, arguments);
+                if (document.body.classList.contains('abene-phone')) {
+                    setTimeout(function () { fitPageToPhone(true); syncPhoneViewBtn(); }, 30);
+                }
+                return out;
+            };
+            window.setViewMode._abenePhone = true;
+        }
+        /* PDF, Word, print and Google Docs always use the faithful page layout:
+           leave "Texto grande" first, let pagination settle, then export. */
+        ['exportPDF', 'exportDocx', 'printDocument', 'abeneSendToGoogleDocs', 'abeneOpenInGoogleDocs'].forEach(function (name) {
+            var fn = window[name];
+            if (typeof fn !== 'function' || fn._abenePhonePrint) return;
+            var wrapped = function () {
+                var self = this;
+                var args = arguments;
+                if (!document.body.classList.contains('abene-web-layout')) return fn.apply(self, args);
+                if (typeof window.setViewMode === 'function') window.setViewMode('print');
+                return new Promise(function (resolve) {
+                    setTimeout(function () {
+                        try { resolve(fn.apply(self, args)); } catch (e) { resolve(null); }
+                    }, 700);
+                });
+            };
+            wrapped._abenePhonePrint = true;
+            Object.keys(fn).forEach(function (k) { try { wrapped[k] = fn[k]; } catch (eK) {} });
+            window[name] = wrapped;
+        });
+        window.abeneTogglePhoneView = function () {
+            var web = document.body.classList.contains('abene-web-layout');
+            if (typeof window.setViewMode === 'function') window.setViewMode(web ? 'print' : 'web');
+        };
+        syncPhoneViewBtn();
         window.abeneArquivoOnOpen = onArqOpen;
         window.abeneArquivoOnClose = onArqClose;
         window.abeneArquivoOnMobilePane = onArqPane;

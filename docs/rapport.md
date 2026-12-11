@@ -528,3 +528,24 @@ Les deux défauts locaux prioritaires du rapport ont reçu un correctif, et un c
 - Contrôles statiques : `node --check` réussi sur tous les modules et sur le service worker ; 6 scripts intégrés valides ; aucun identifiant en double ; aucun module manquant ; auto-test i18n `ok: true` (0 clé manquante, 0 fuite, 0 repli).
 - Toujours non testable ici : la connexion réelle Apps Script, Drive, Docs, Sheets et Gmail (envoi et réception), qui demande la clé de l'utilisateur et un navigateur ayant accès à Google ; le rendu dans Microsoft Word lui-même (le contrôle a été fait avec LibreOffice) ; l'installation sur un vrai téléphone.
 - Publication : branche `preparation` seulement. `main` (site public) reste sur la version du 19 octobre, à la demande de l'utilisateur.
+
+### Mise en page Word complète : tests et corrections — 2026-12-11 (après-midi)
+
+- **Inventaire.** Les 170 boutons du ruban (Base, Inserir, Criação, Esquema, Referências, Rever, Ver, Modelo, Relatório/Orçamento) ont été actionnés un par un, sur ordinateur et sur téléphone : aucune erreur JS. Les menus et les fenêtres tiennent dans un écran de 390 px. Seule la galerie de styles dépasse, ce qui est voulu, puisque le ruban défile au doigt.
+- **Scénario « rapport Word complet ».** Marges, papier A4, orientation paysage puis portrait, Titre 1 et Titre 2, gras et italique, listes à puces et numérotées, alignement, tableau 3 × 4, image, zone de texte, WordArt, date, forme, équation, lien, signature, note de bas de page, sommaire, saut de page, deux colonnes, en-tête, pied « Página n / N », filigrane RASCUNHO et bordure de page. Tout passe, sur ordinateur et en vue téléphone, puis à l'export PDF et DOCX. Le PDF et le DOCX ont le même nombre de pages : 2 pour ce scénario, 4 pour le parcours commercial.
+- **Défauts corrigés :**
+  1. **WordArt, signature et autres objets** insérés via une fenêtre atterrissaient au début du document : la position du curseur est désormais mémorisée (`abene-objects.js`, `insertAtCaret`).
+  2. **Zone de texte cassée à l'insertion** (un `<div>` dans un `<span>` dans un `<p>`, HTML invalide) : le corps de la zone est maintenant un `span` en `display:block`.
+  3. **Note de bas de page** : Chrome transformait l'appel de note en lien imbriqué, d'où le « 11 » dans le PDF et le Word. La référence est désormais insérée directement, pour les notes de bas de page comme pour les notes de fin.
+  4. **Sommaire** : le titre « Notas de rodapé » n'y figure plus.
+  5. **Tableaux dans des colonnes étroites** : les mots longs passent à la ligne dans l'éditeur (`overflow-wrap:anywhere`). Pour le PDF, les cellules où un mot est coupé passent en `word-break:break-all` juste avant la capture, car html2canvas ne connaît pas `anywhere` (`fixSplitWordCells`).
+  6. **Word/DOCX** :
+     - une vraie note de bas de page Word (`FootnoteReferenceRun` et `footnotes.xml`) ;
+     - les formes SVG converties en PNG, aussi dans le chemin moteur (`wrapDocxPrep`) ;
+     - une zone de texte encadrée, sans l'étiquette d'interface « Caixa de texto » ;
+     - le WordArt en couleur et en grande taille ;
+     - les colonnes (`w:cols`), la bordure de page (`w:pgBorders`) et le filigrane (forme VML dans chaque en-tête), ajoutés au fichier par post-traitement JSZip (`abeneDocxFinalize`) ;
+     - le parcours des blocs se fait sur une copie statique, alors qu'avant un bloc déplacé faisait sauter le suivant.
+  7. **Téléphone** : bouton « Aa Texto grande / 📄 Página » dans la barre d'état (4 langues). Il passe en vue Web avec le texte à 100 % sur toute la largeur, au lieu de la page réduite à 47 %. Le PDF, le Word, l'impression et Google Docs repassent automatiquement en page fidèle avant l'export.
+- Contrôles réussis : `node --check` sur tous les modules ; scripts intégrés valides ; aucun identifiant en double ; auto-test i18n `ok` ; parcours commercial, reçu, mode hors ligne et PDF long sans régression.
+- Toujours non testé : le rendu dans Microsoft Word lui-même (le contrôle a été fait avec LibreOffice) et sur un vrai téléphone ; Google Apps Script, Drive et Gmail réels.

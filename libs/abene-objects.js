@@ -333,10 +333,31 @@
             '<img data-illustration="true" src="' + esc(src) + '" alt="' + esc(alt || '') + '" draggable="false" style="' + st + '">' +
             '<span class="abene-obj-resize" data-resize="se"></span></span>';
     }
+    /* Remember the last caret position inside the editor. Dialogs (WordArt,
+       signature, shapes…) take the focus away; without this the object was
+       inserted at the very start of the document instead of at the caret. */
+    var lastEditorRange = null;
+    document.addEventListener('selectionchange', function () {
+        var editor = editorEl();
+        var sel = window.getSelection && window.getSelection();
+        if (!editor || !sel || !sel.rangeCount) return;
+        var r = sel.getRangeAt(0);
+        if (editor.contains(r.commonAncestorContainer)) lastEditorRange = r.cloneRange();
+    });
     function insertAtCaret(html) {
         var editor = editorEl();
         if (!editor) return false;
+        var selNow = window.getSelection && window.getSelection();
+        var caretInside = !!(selNow && selNow.rangeCount && editor.contains(selNow.getRangeAt(0).commonAncestorContainer));
+        var restoreRange = !caretInside && lastEditorRange && editor.contains(lastEditorRange.startContainer)
+            ? lastEditorRange.cloneRange() : null;
         editor.focus();
+        if (restoreRange) {
+            try {
+                selNow.removeAllRanges();
+                selNow.addRange(restoreRange);
+            } catch (eR) {}
+        }
         var payload = html + '<span>\u200b</span>';
         var inserted = false;
         if (window.EditorCommands && window.EditorCommands.useEngine && typeof window.EditorCommands.insertHTML === 'function') {
@@ -461,7 +482,9 @@
         editor.focus();
         var html = '<span class="abene-tbox abene-obj-inline" data-abene-obj="tbox" data-wrap="none" contenteditable="false" style="width:220px;">' +
             '<span class="abene-tbox-bar">' + esc(tt('textBox')) + '</span>' +
-            '<div class="abene-tbox-body" contenteditable="true">' + esc(tt('tboxHint')) + '</div>' +
+            /* span (display:block in CSS), not div: a <div> inside the inline <span> box inside a <p>
+               is invalid HTML, and the browser split the text box apart on insertion. */
+            '<span class="abene-tbox-body" contenteditable="true">' + esc(tt('tboxHint')) + '</span>' +
             '<span class="abene-obj-resize" data-resize="se"></span></span>';
         insertAtCaret(html);
         setTimeout(function () {
