@@ -512,3 +512,19 @@ Les deux défauts locaux prioritaires du rapport ont reçu un correctif, et un c
 - Contrôles réussis : `node --check` sur tous les `libs/abene-*.js`, analyse des 5 scripts intégrés, aucun identifiant HTML en double, aucun module manquant. Chargement dans Chromium sans erreur JS, langue pt-PT, saisie de texte, et Ctrl+Entrée crée bien la page 2.
 - Non inclus : le backend Vercel (`ABENE VERCEL/api`), qui attend le choix de l'hébergement, et la connexion locale `abene-account.js` de NHALABENE.
 - Rien n'a été publié sur GitHub et Apps Script n'a pas été modifié.
+
+### Mise en état « prêt à l'emploi » et tests de bout en bout — 2026-12-11
+
+- Environnement : serveur local `127.0.0.1`, Chromium sans interface (Playwright), données fictives uniquement. Le parcours a été joué en vue ordinateur (1400 × 900) et en vue téléphone (390 × 844, tactile).
+- Parcours vérifiés, sans erreur JS : rapport sur deux pages (Ctrl+Entrée), insertion d'image, devis en brouillon puis modifié puis définitif (100 € → 200 €, total 246,00 € TTC), reçu en brouillon, modification du brouillon du reçu (50 € → 75 €), reçu définitif ensuite verrouillé, exports PDF, DOCX et paquet comptable PT (ZIP de 15 fichiers, dont `06_recibos.csv` qui contient le reçu définitif), Arquivo, rapport de 140 lignes exporté en PDF de 4 pages sans ligne perdue.
+- Défauts trouvés et corrigés :
+  1. **Perte de texte** : un rapport de moins de 30 caractères était considéré comme vide, et l'ajout d'un reçu ou d'un devis le remplaçait. Désormais, tout texte réel compte comme contenu ; les décorations de page sont ignorées (`abene-comercial.js`, `editorHasContent`).
+  2. **Bloc de signatures en double** après la modification d'un devis coupé entre deux pages : les anciennes parties de continuation sont maintenant supprimées avant la réécriture (`removePaperContinuations`).
+  3. **Reçu** : le remplacement du document est bloqué quand un reçu existe ; les anciens reçus sans statut sont traités comme définitifs ; nouveau bouton « Editar rascunho do recibo » (4 langues) ; la fiche Arquivo est réenregistrée après la mise à jour d'un brouillon, comme pour le devis.
+  4. **Mise en page PDF** : signatures et pied légal plus compacts. Devis et reçu tiennent chacun sur une page, alors qu'avant les signatures passaient seules sur une page suivante. La dernière ligne du pied légal n'est plus coupée.
+  5. **Word/DOCX** : grille de colonnes explicite pour le tableau des articles, donc une description large ; un seul `<br>` ne crée plus de ligne vide dans les encadrés ; espaceurs réduits. Le DOCX, ouvert dans LibreOffice, fait 4 pages comme le PDF.
+  6. **Téléphone** : l'onglet « Relatório/Orçamento » est placé juste après « Base », et ses 22 commandes s'affichent en grille au lieu d'une bande de 2000 px. Le champ de taille de police est élargi.
+  7. **Installation sur téléphone et hors ligne** : ajout de `service-worker.js` (réseau d'abord ; seule l'application est mise en cache, jamais les documents ni les réponses Google), de l'enregistrement HTTPS/localhost, des icônes PNG 192/512/maskable et de l'icône Apple 180. Vérifié : 38 fichiers en cache et réouverture hors ligne réussie.
+- Contrôles statiques : `node --check` réussi sur tous les modules et sur le service worker ; 6 scripts intégrés valides ; aucun identifiant en double ; aucun module manquant ; auto-test i18n `ok: true` (0 clé manquante, 0 fuite, 0 repli).
+- Toujours non testable ici : la connexion réelle Apps Script, Drive, Docs, Sheets et Gmail (envoi et réception), qui demande la clé de l'utilisateur et un navigateur ayant accès à Google ; le rendu dans Microsoft Word lui-même (le contrôle a été fait avec LibreOffice) ; l'installation sur un vrai téléphone.
+- Publication : branche `preparation` seulement. `main` (site public) reste sur la version du 19 octobre, à la demande de l'utilisateur.

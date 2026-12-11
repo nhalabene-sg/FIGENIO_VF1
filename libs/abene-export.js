@@ -688,29 +688,39 @@
         return String((el && (el.innerText || el.textContent)) || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
     }
     function splitNoteLines(node) {
+        /* Text runs build the current line; <br> ends it (two <br> in a row give a blank
+           line); a P/DIV starts a new line. A single <br> therefore no longer adds an
+           empty paragraph between "Sociedade por quotas" and the e-mail in Word. */
         var lines = [];
+        var cur = null;
+        function flush(force) {
+            if (cur !== null || force) lines.push(cur === null ? '' : cur);
+            cur = null;
+        }
         function walk(n) {
             if (!n) return;
             if (n.nodeType === 3) {
                 var raw = String(n.textContent || '').replace(/\u00a0/g, ' ');
                 if (!raw) return;
-                raw.split(/\n/).forEach(function (part) {
-                    if (lines.length && part === '' && lines[lines.length - 1] === '') return;
-                    if (lines.length === 0 && !String(part).trim()) return;
-                    lines.push(part);
+                var parts = raw.split(/\n/);
+                parts.forEach(function (part, idx) {
+                    if (idx > 0) flush(false);
+                    if (cur === null && !part.trim()) return;
+                    cur = (cur || '') + part;
                 });
                 return;
             }
             if (n.nodeType !== 1) return;
             var tag = String(n.tagName || '').toUpperCase();
-            if (tag === 'BR') { lines.push(''); return; }
-            if (tag === 'STRONG' || tag === 'B' || tag === 'EM' || tag === 'I' || tag === 'SPAN') {
-                walkChildren(n);
+            if (tag === 'BR') {
+                if (cur === null) { if (lines.length) lines.push(''); }
+                else flush(false);
                 return;
             }
             if (tag === 'P' || tag === 'DIV') {
-                if (lines.length && lines[lines.length - 1] !== '') lines.push('');
+                flush(false);
                 walkChildren(n);
+                flush(false);
                 return;
             }
             walkChildren(n);
@@ -719,7 +729,10 @@
             Array.prototype.forEach.call(n.childNodes || [], walk);
         }
         walkChildren(node);
-        /* collapse trailing empties */
+        flush(false);
+        lines = lines.map(function (l) { return String(l).replace(/\s+/g, ' ').trim(); });
+        /* collapse repeated and trailing empties */
+        lines = lines.filter(function (l, idx) { return l || (idx > 0 && lines[idx - 1]); });
         while (lines.length && !String(lines[lines.length - 1]).trim()) lines.pop();
         if (!lines.length) {
             var t = plainTextLocal(node);
@@ -1033,7 +1046,16 @@
                 return;
             }
             if (ch.tagName === 'BR') {
-                out.push(new Paragraph({ children: [new TextRun({ text: ' ' })] }));
+                /* Text nodes around a <br> already become their own paragraphs here,
+                   so a single <br> is only a line separator. Emit a blank line only
+                   for a <br> that follows another <br> or opens the cell. */
+                var prevNode = ch.previousSibling;
+                while (prevNode && prevNode.nodeType === 3 && !String(prevNode.textContent || '').replace(/\u00a0/g, ' ').trim()) {
+                    prevNode = prevNode.previousSibling;
+                }
+                if (!prevNode || (prevNode.nodeType === 1 && prevNode.tagName === 'BR')) {
+                    out.push(new Paragraph({ children: [new TextRun({ text: ' ' })] }));
+                }
                 return;
             }
             if (typeof root.docxPushBlock === 'function') {
@@ -1146,6 +1168,7 @@
                     else if (isKv && colCount === 2) pct = cellIdx === 0 ? 34 : 66;
                     else if (isTotals && colCount === 2) pct = cellIdx === 0 ? 62 : 38;
                     else if (isMeta && colCount === 2) pct = cellIdx === 0 ? 40 : 60;
+                    else if (isItems && colCount === 7) pct = [6, 41, 7, 7, 15, 9, 15][cellIdx];
                     else pct = Math.max(6, Math.round(((cell.offsetWidth || 80) / tblW) * 100));
 
                     if (isPartiesOrSigns && row.cells.length === 3 && !(isLetter)) {
@@ -1196,12 +1219,21 @@
             });
         });
         if (!rows.length) return;
-        children.push(new Table({
+        var tableOpts = {
             rows: rows,
             width: { size: 100, type: WidthType.PERCENTAGE }
-        }));
+        };
+        if (isItems && colCount === 7) {
+            /* Explicit grid: LibreOffice / Google Docs size columns from the grid,
+               not from the cell percentages, so the description column stays wide. */
+            var gridDxa = Math.max(4000, Math.round(tblW * 15));
+            tableOpts.columnWidths = [6, 41, 7, 7, 15, 9, 15].map(function (p) { return Math.round(gridDxa * p / 100); });
+            if (api.TableLayoutType) tableOpts.layout = api.TableLayoutType.FIXED;
+        }
+        children.push(new Table(tableOpts));
         if (!layoutOpts.totalsLayout) {
-            children.push(new Paragraph({ children: [new TextRun({ text: ' ' })], spacing: { after: 80 } }));
+            /* Small spacer so commercial papers keep their one-page layout in Word. */
+            children.push(new Paragraph({ children: [new TextRun({ text: ' ', size: 8 })], spacing: { after: 60, line: 120 } }));
         }
     }
 
@@ -1287,7 +1319,7 @@
                     })]
                 })]
             }));
-            children.push(new Paragraph({ children: [new TextRun({ text: ' ' })], spacing: { after: 120 } }));
+            children.push(new Paragraph({ children: [new TextRun({ text: ' ', size: 8 })], spacing: { after: 80, line: 120 } }));
             return true;
         }
         if (node.classList.contains('gr-goldbar') || node.classList.contains('gr-rules')) {

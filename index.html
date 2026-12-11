@@ -84,7 +84,10 @@
       window.ABENE_ACCOUNT_EMAIL = ACCOUNT_EMAIL;
     </script>
     <link rel="icon" href="branding/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="branding/icon_96.svg">
+    <link rel="apple-touch-icon" href="branding/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Genius Raros">
     <link rel="manifest" href="manifest.webmanifest">
     <script>
       /* Bibliotecas pesadas carregadas apenas quando a função é usada. */
@@ -2487,7 +2490,7 @@
             -webkit-print-color-adjust: exact;
         }
         .gr-note, .gr-pay {
-            margin: 12px 0 0;
+            margin: 10px 0 0;
             padding: 10px 12px;
             background: #f7f4eb;
             border: 1px solid #d4cfc2;
@@ -2509,10 +2512,10 @@
         .gr-sign-block { width: 100%; }
         .gr-signs, .gr-sign-block { break-after: avoid; page-break-after: avoid; }
         .gr-doc-foot { break-before: avoid; page-break-before: avoid; }
-        .gr-signs { width: 100%; margin: 36px 0 0 !important; border-collapse: collapse; }
+        .gr-signs { width: 100%; margin: 22px 0 0 !important; border-collapse: collapse; }
         .gr-signs td { text-align: center; font-size: 9.5pt; color: #0b1223; padding: 0 8px !important; }
         .gr-sign-gap { width: 8%; }
-        .gr-sign-hint { font-size: 8.5pt !important; color: #444 !important; margin: 0 0 28px !important; }
+        .gr-sign-hint { font-size: 8.5pt !important; color: #444 !important; margin: 0 0 22px !important; }
         .gr-sign-line {
             border-top: 1.25px solid #0b1223;
             margin: 0 auto;
@@ -2523,7 +2526,7 @@
             color: #0b1223;
         }
         .gr-amount-box {
-            margin: 6px 0 18px;
+            margin: 4px 0 10px;
             padding: 14px 16px 12px;
             text-align: center;
             border: 1.5px solid #0b1223;
@@ -2564,8 +2567,8 @@
             text-transform: uppercase;
         }
         .gr-doc-foot {
-            margin: 28px 0 0 !important;
-            padding-top: 10px;
+            margin: 16px 0 0 !important;
+            padding-top: 8px;
             border-top: 1.5px solid #c9a84c;
             font-size: 8pt !important;
             line-height: 1.5;
@@ -2587,7 +2590,7 @@
             width: 100%;
         }
         .gr-signs td {
-            height: 92px;
+            height: 74px;
             vertical-align: bottom !important;
         }
         .abene-cover {
@@ -5496,6 +5499,26 @@
         }
 
         /* Word téléphone — UX additive (P15). Ne touche pas Arquivo #7 / desktop. */
+        /* Téléphone : l'onglet métier (rapport, devis, reçu) vient juste après Base
+           pour ne pas devoir le chercher au bout du ruban; la taille de police reste lisible. */
+        body.abene-phone #menuTabs { display: flex; }
+        body.abene-phone #menuTabs button[data-tab="home"] { order: -2; }
+        body.abene-phone #menuTabs button[data-tab="devis"] { order: -1; font-weight: 700; }
+        body.abene-phone #fontSize { min-width: 44px; }
+        /* Onglet Relatório/Orçamento sur téléphone : toutes les commandes visibles en grille
+           (devis, reçu, aperçus, PDF, DOCX, comptable, Arquivo) au lieu d'une bande de 2000 px. */
+        body.abene-phone .ribbon:has(#tab-devis.active) { height: auto !important; max-height: 38vh; }
+        body.abene-phone #tab-devis.active {
+            flex-wrap: wrap; height: auto !important; max-height: 38vh;
+            overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; align-content: flex-start;
+        }
+        body.abene-phone #tab-devis .ribbon-group { flex: 1 1 100%; min-width: 0; height: auto; border-right: 0; }
+        body.abene-phone #tab-devis .ribbon-group-content { flex-wrap: wrap; justify-content: flex-start; gap: 2px; height: auto; }
+        body.abene-phone #tab-devis .ribbon-btn {
+            flex: 0 0 calc(25% - 2px); min-width: 0; max-width: none; height: auto; min-height: 56px;
+            white-space: normal; font-size: 11px; line-height: 1.15; padding: 4px 2px;
+        }
+        body.abene-phone #tab-devis .ribbon-group-label { display: none; }
         body.abene-phone .status-bar {
             height: 40px !important;
             max-height: 44px !important;
@@ -6551,11 +6574,16 @@
                         <span data-i18n="createQuote">Criar orçamento</span>
                     </button>
                     <button class="ribbon-btn" type="button" onclick="editCurrentDevisDraft()">
+                        <span class="icon">✏️</span>
                         <span data-i18n="editCurrentQuoteDraft">Editar rascunho atual</span>
                     </button>
                     <button class="ribbon-btn" onclick="openReceiptModal()">
                         <span class="icon">🧾</span>
                         <span data-i18n="createReceipt">Criar recibo</span>
+                    </button>
+                    <button class="ribbon-btn" type="button" onclick="editCurrentReceiptDraft()">
+                        <span class="icon">✏️</span>
+                        <span data-i18n="editCurrentReceiptDraft">Editar rascunho do recibo</span>
                     </button>
                     <button class="ribbon-btn" onclick="previewInsertedPaper('devis')">
                         <span class="icon">👁</span>
@@ -7543,7 +7571,7 @@
     <input type="file" id="fileInput" style="display:none" accept=".html,.htm,.txt,.docx,.json" onchange="loadFile(event)">
     <input type="file" id="imageInput" style="display:none" accept="image/*" multiple onchange="handleImageUpload(event)">
 
-    <script src="libs/abene-i18n.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-i18n.js?v=20261211-pret-1"></script>
     <script src="libs/abene-tips.js?v=20260915-cite-1"></script>
     <script src="libs/abene-tips-mobile.js?v=20260923-mobile-tip-1"></script>
     <script src="libs/abene-page-geometry.js?v=20260914-review-1"></script>
@@ -11298,9 +11326,26 @@ table { border-collapse: collapse; }
                         gridIndex += span;
                     });
                 });
-                const rawWidths = measuredWidths.map(function (sum, index) {
+                var rawWidths = measuredWidths.map(function (sum, index) {
                     return measuredCounts[index] ? sum / measuredCounts[index] : tblW / Math.max(1, gridColumnCount);
                 });
+                /* Commercial item tables declare their column proportions in <colgroup>
+                   (gr-col-*). Use them so Word / Google Docs keep a wide description column
+                   instead of widths guessed from the measuring copy. */
+                (function () {
+                    var cols = Array.from(node.querySelectorAll(':scope > colgroup > col'));
+                    if (!cols.length || cols.length !== gridColumnCount) return;
+                    var pct = { 'gr-col-n': 6, 'gr-col-un': 7, 'gr-col-qty': 7, 'gr-col-price': 15, 'gr-col-iva': 8, 'gr-col-total': 15 };
+                    var known = cols.map(function (col) {
+                        var hit = Object.keys(pct).find(function (k) { return col.classList.contains(k); });
+                        return hit ? pct[hit] : null;
+                    });
+                    var unknown = known.filter(function (v) { return v === null; }).length;
+                    if (unknown !== 1 || known.length < 3) return;
+                    var used = known.reduce(function (sum, v) { return sum + (v || 0); }, 0);
+                    if (used >= 90) return;
+                    rawWidths = known.map(function (v) { return (v === null ? 100 - used : v) * tblW / 100; });
+                })();
                 const tableWidthDxa = Math.max(gridColumnCount, Math.round(tblW * 1440 / dpi));
                 const rawTotal = rawWidths.reduce(function (sum, width) { return sum + width; }, 0) || tblW;
                 var assignedDxa = 0;
@@ -13316,9 +13361,9 @@ table { border-collapse: collapse; }
     <script src="libs/abene-tables.js?v=20260915-sort-1"></script>
     <script src="libs/abene-document.js?v=20260915-vers-1"></script>
     <script src="libs/abene-history.js?v=20260915-outline-1"></script>
-    <script src="libs/abene-export.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-export.js?v=20261211-pret-3"></script>
     <script src="libs/abene-modelo.js?v=20261210-fusion-1"></script>
-    <script src="libs/abene-comercial.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-comercial.js?v=20261211-pret-1"></script>
     <script src="libs/abene-contabilidade.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-arquivo.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-phone.js?v=20260920-wordphone-1"></script>
@@ -13329,5 +13374,17 @@ table { border-collapse: collapse; }
     <script src="libs/abene-pickers.js?v=20260915-modo-2"></script>
     <script src="libs/abene-proof.js?v=20260915-smart-1"></script>
 
+    <script>
+    /* Application installable et réouverture hors ligne (HTTPS ou localhost uniquement).
+       Le service worker ne met en cache que l'application, jamais les documents ni les réponses Google. */
+    (function () {
+        if (!('serviceWorker' in navigator)) return;
+        var secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+        if (!secure) return;
+        window.addEventListener('load', function () {
+            navigator.serviceWorker.register('service-worker.js').catch(function () {});
+        });
+    })();
+    </script>
 </body>
 </html>
