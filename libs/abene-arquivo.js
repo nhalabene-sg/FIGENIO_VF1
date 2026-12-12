@@ -3449,7 +3449,11 @@
         var meta = detectMeta(snap.html);
         var job = loadLastJob();
         var clientDef = String(opts.client || snap.client || meta.client || job.client || '').trim();
-        var pastaDef = String(opts.pasta || snap.pasta || meta.pasta || pastaHint(clientDef) || job.pasta || '').trim();
+        /* The last job's folder only applies to the same client (a new client "TESTE"
+           was filed under the previous client's folder "SAO PAULO"). */
+        var sameJobClient = !String(job.client || '').trim() ||
+            String(job.client || '').trim().toLowerCase() === clientDef.toLowerCase();
+        var pastaDef = String(opts.pasta || snap.pasta || meta.pasta || pastaHint(clientDef) || (sameJobClient ? job.pasta : '') || '').trim();
         var client = clientDef;
         var pasta = pastaDef;
         var concluded;

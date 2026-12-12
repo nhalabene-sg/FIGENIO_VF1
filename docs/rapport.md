@@ -549,3 +549,20 @@ Les deux défauts locaux prioritaires du rapport ont reçu un correctif, et un c
   7. **Téléphone** : bouton « Aa Texto grande / 📄 Página » dans la barre d'état (4 langues). Il passe en vue Web avec le texte à 100 % sur toute la largeur, au lieu de la page réduite à 47 %. Le PDF, le Word, l'impression et Google Docs repassent automatiquement en page fidèle avant l'export.
 - Contrôles réussis : `node --check` sur tous les modules ; scripts intégrés valides ; aucun identifiant en double ; auto-test i18n `ok` ; parcours commercial, reçu, mode hors ligne et PDF long sans régression.
 - Toujours non testé : le rendu dans Microsoft Word lui-même (le contrôle a été fait avec LibreOffice) et sur un vrai téléphone ; Google Apps Script, Drive et Gmail réels.
+
+### Test réel avec Google (Sheets, Drive, Gmail) — 2026-12-12
+
+- Fait depuis le Chrome de l'utilisateur, déjà configuré (Apps Script v2.9), avec son accord : client « TESTE », envois à nhalabene@gmail.com.
+- Résultats :
+  - connexion `INIT` : OK, Sheets connecté, Gmail prêt ;
+  - devis **ORC-2026-0005** (123,00 € TTC) confirmé, rangé dans l'Arquivo, puis présent côté serveur (PULL) dans Drive : `TESTE/…/02_Orcamentos/2026` ;
+  - devis envoyé en PDF par Gmail (« PDF enviado ao cliente ») ;
+  - reçu **REC-2026-0001** (61,50 €, référence ORC-2026-0005) confirmé et envoyé (peut-être deux fois : clic répété pendant le test) ;
+  - paquet comptable (2 documents) téléchargé et envoyé par e-mail (« Pack descarregado e enviado »).
+- Défauts trouvés et corrigés :
+  1. **Numérotation par appareil** : chaque appareil avait son propre compteur. Le numéro proposé tient maintenant compte du plus grand numéro de l'Arquivo local et de l'Arquivo Google, lu en lecture seule par PULL à l'ouverture du devis ou du reçu. En réel, Sheets connaissait ORC-0004 et l'application a proposé ORC-0005.
+  2. **Données de l'ancien client** (NIF, adresse, e-mail, lieu) restaient sur un devis ou un reçu pour un nouveau client. Elles sont maintenant effacées quand le nom du client change.
+  3. **Classement Arquivo** : le dossier du dernier travail (« SAO PAULO ») était réutilisé pour un autre client. Il ne l'est plus que pour le même client.
+  4. **Fausse alerte « Gmail: atualizar Apps Script »** après une réponse PUSH sans informations sur les e-mails : l'indicateur ne change plus que sur une réponse qui décrit le script.
+- Observé, non corrigé : un appel PULL complet prend environ 16 s (il renvoie le HTML de tout l'Arquivo). Des appels rapprochés provoquent côté Google « O bloqueio expirou » ; la synchronisation a fini par passer seule.
+- Données de test laissées dans Google : 2 entrées Arquivo TESTE (dont un doublon du test), ORC-2026-0005 et REC-2026-0001. À supprimer depuis l'Arquivo quand l'utilisateur le souhaite.
