@@ -123,6 +123,12 @@
 
     function rememberCaps(json) {
         if (!json || typeof json !== 'object') return;
+        /* Only a reply that describes the script (INIT/PING/TEST: version or mail flags)
+           may change the Gmail indicator. A PUSH/PULL reply without these fields used to
+           be read as an "ancient script" and showed "Gmail: atualizar Apps Script" wrongly. */
+        var describes = json.version != null || json.mailEnabled != null || json.canSendEmail != null ||
+            json.canSendClientPdf != null || json.capabilities != null;
+        if (!describes && lastCaps && lastCaps.known) return;
         var modern = json.canSendEmail === true || json.canSendClientPdf === true ||
             !!(json.capabilities && (json.capabilities.sendEmail || json.capabilities.sendClientPdf));
         var mailOn = json.mailEnabled !== false;

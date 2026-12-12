@@ -820,6 +820,11 @@
             setIfEmpty('devisClientPhone', job.phone);
             setIfEmpty('devisClientContact', job.contact);
             setIfEmpty('devisSite', job.site || job.pasta);
+            guardClientSwitch('devisClient', job, {
+                devisClientNif: job.nif, devisClientAddress: job.address, devisClientPostal: job.postal,
+                devisClientLocalidade: job.localidade, devisClientEmail: job.email, devisClientPhone: job.phone,
+                devisClientContact: job.contact, devisSite: job.site || job.pasta
+            });
             return;
         }
         var devis = editor.querySelector('[data-abene-block="devis"]');
@@ -848,7 +853,38 @@
             setIfEmpty('receiptPayerPostal', job.postal);
             setIfEmpty('receiptPayerLocalidade', job.localidade);
             setIfEmpty('receiptPayerEmail', job.email);
+            guardClientSwitch('receiptPayerName', job, {
+                receiptPayerNif: job.nif, receiptPayerAddress: job.address, receiptPayerPostal: job.postal,
+                receiptPayerLocalidade: job.localidade, receiptPayerEmail: job.email
+            });
         }
+    }
+    /* The form is pre-filled with the last job's client. If the user types another
+       client name, the previous client's NIF, address, e-mail… must not stay on the
+       new quote or receipt: clear the fields that still hold the previous values. */
+    function guardClientSwitch(nameId, job, fields) {
+        var nameEl = document.getElementById(nameId);
+        var prevName = String((job && job.client) || '').trim();
+        if (!nameEl || !prevName) return;
+        if (nameEl._abeneClientGuard) nameEl.removeEventListener('change', nameEl._abeneClientGuard);
+        var handler = function () {
+            var now = String(nameEl.value || '').trim();
+            if (!now || now.toLowerCase() === prevName.toLowerCase()) return;
+            var cleared = 0;
+            Object.keys(fields).forEach(function (id) {
+                var el = document.getElementById(id);
+                var old = String(fields[id] == null ? '' : fields[id]).trim();
+                if (el && old && String(el.value || '').trim() === old) {
+                    el.value = '';
+                    cleared++;
+                }
+            });
+            if (cleared) toastMsg('clientSwitchCleared', 'Dados do cliente anterior removidos — preencha os do novo cliente.');
+            nameEl.removeEventListener('change', handler);
+            nameEl._abeneClientGuard = null;
+        };
+        nameEl._abeneClientGuard = handler;
+        nameEl.addEventListener('change', handler);
     }
 
     function rebuildQuoteItems(items) {
