@@ -134,6 +134,62 @@
         if (typeof refreshPagination === 'function') refreshPagination();
         if (window.abene && window.abene.documentState) window.abene.documentState.dirty = true;
     }
+    var savedTableRange = null;
+    function rememberTableCaret() {
+        var editor = ed();
+        var selection = window.getSelection && window.getSelection();
+        if (!editor || !selection || !selection.rangeCount) return;
+        var range = selection.getRangeAt(0);
+        if (editor.contains(range.startContainer) && editor.contains(range.endContainer)) {
+            savedTableRange = range.cloneRange();
+        }
+    }
+    document.addEventListener('selectionchange', rememberTableCaret);
+    document.addEventListener('pointerdown', function (event) {
+        var button = event.target && event.target.closest && event.target.closest('button[onclick]');
+        var action = button && button.getAttribute('onclick') || '';
+        if (/\b(?:insertQuoteTable|insertWorksTable)\s*\(/.test(action)) rememberTableCaret();
+    }, true);
+
+    function protectedTableArea(element) {
+        return !!(element && element.closest && element.closest(
+            '[data-abene-block="cover"], [data-abene-block="titlepage"], [data-abene-block="toc"], ' +
+            '[data-abene-block="devis"], [data-abene-block="receipt"], [data-abene-block="signs"], ' +
+            '[data-abene-block="body-logo"], [data-abene-block="annex"], [data-abene-block="confidential"], ' +
+            '.abene-cover, .abene-titlepage, .gr-letterhead, .gr-doc-foot, .gr-sign-block, ' +
+            '.page-chrome, .page-header-zone, .page-footer-zone, .page-decoration, .abene-page-flow, ' +
+            '[contenteditable="false"], table'
+        ));
+    }
+
+    function tableInsertionTarget(editor, range) {
+        if (!editor || !range || !range.collapsed ||
+            !editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+        var element = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        if (!element || protectedTableArea(element)) return null;
+
+        var report = element.closest && element.closest('[data-abene-block="report"]');
+        var parent = report && editor.contains(report) ? report : editor;
+        var anchor = element;
+        while (anchor && anchor.parentElement !== parent && anchor !== parent) anchor = anchor.parentElement;
+
+        var before = null;
+        if (anchor === parent) {
+            before = parent.childNodes[Math.max(0, Math.min(range.startOffset, parent.childNodes.length))] || null;
+        } else if (anchor && anchor.parentElement === parent) {
+            before = anchor.nextSibling;
+        } else {
+            return null;
+        }
+
+        // Never place a generated block on either side of a cover/front-matter block.
+        var previous = before ? before.previousElementSibling : parent.lastElementChild;
+        var next = before && before.nodeType === 1 ? before : null;
+        var frontMatter = '[data-abene-block="cover"], [data-abene-block="titlepage"], [data-abene-block="toc"]';
+        if ((previous && previous.matches(frontMatter)) || (next && next.matches(frontMatter)) ||
+            (next && next.matches('.page-break-marker'))) return null;
+        return { parent: parent, before: before };
+    }
     function downloadBlob(filename, content, mime) {
         var blob = content instanceof Blob ? content : new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
         var url = URL.createObjectURL(blob);
@@ -209,16 +265,39 @@
     function insertQuoteTable(kind) {
         var editor = ed();
         if (!editor) return;
-        editor.focus();
+        var range = savedTableRange && savedTableRange.cloneRange();
+        var target = tableInsertionTarget(editor, range);
+        if (!target) {
+            if (typeof showToast === 'function') {
+                showToast(tt('toastTableInsertLocation', 'Placez le curseur (sans sélectionner de texte) dans le paragraphe voulu. Le tableau sera ajouté après ce paragraphe; la couverture et le contenu existant resteront intacts.'));
+            }
+            return;
+        }
+        var area = document.getElementById('editorArea');
+        var previousScroll = area ? area.scrollTop : null;
+        if (typeof saveUndoState === 'function') saveUndoState();
         var html = quoteTableHtml(kind || 'quote');
-        var report = editor.querySelector('[data-abene-block="report"]');
-        if (report) {
-            var foot = report.querySelector('.gr-doc-foot');
-            if (foot) foot.insertAdjacentHTML('beforebegin', html);
-            else report.insertAdjacentHTML('beforeend', html);
-        } else document.execCommand('insertHTML', false, html);
+        var temp = document.createElement('div');
+        temp.innerHTML = html;
+        var lastInserted = temp.lastElementChild;
+        var fragment = document.createDocumentFragment();
+        while (temp.firstChild) fragment.appendChild(temp.firstChild);
+        target.parent.insertBefore(fragment, target.before);
+        editor.focus();
+        if (lastInserted && lastInserted.isConnected) {
+            var afterRange = document.createRange();
+            afterRange.selectNodeContents(lastInserted);
+            afterRange.collapse(true);
+            var selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(afterRange);
+            savedTableRange = afterRange.cloneRange();
+        }
         finish();
         document.querySelectorAll('table[data-abene-quote-table]').forEach(refreshQuoteTableTotals);
+        if (area && previousScroll != null) {
+            window.requestAnimationFrame(function () { area.scrollTop = previousScroll; });
+        }
         if (typeof showToast === 'function') {
             showToast(kind === 'works' ? tt('toastWorksTable', 'Tabela de trabalhos inserida.') : tt('toastQuoteTable', 'Tabela de orçamento inserida.'));
         }

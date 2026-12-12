@@ -20,6 +20,9 @@
         return (root.abene && root.abene.documentState) || root.documentState || null;
     }
     function docName() {
+        var titleInput = root.document && root.document.getElementById('docTitle');
+        var enteredName = titleInput && String(titleInput.value || '').trim();
+        if (enteredName) return enteredName.slice(0, 80);
         var st = docState();
         if (st && st.name) return String(st.name).slice(0, 80);
         try {

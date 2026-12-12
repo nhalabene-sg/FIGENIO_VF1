@@ -4,9 +4,74 @@
     var NAVY = '#0B1223';
     var GOLD = '#C9A84C';
     var previewState = null;
+    var editorWorkPosition = null;
+    var previewZoomHeld = false;
+
+    function holdPreviewZoom() {
+        if (previewZoomHeld || typeof window.abeneHoldViewZoom !== 'function') return;
+        window.abeneHoldViewZoom();
+        previewZoomHeld = true;
+    }
+    function releasePreviewZoom() {
+        if (!previewZoomHeld) return;
+        previewZoomHeld = false;
+        if (typeof window.abeneReleaseViewZoom === 'function') window.abeneReleaseViewZoom();
+    }
 
     function ed() {
         return (window.abene && window.abene.editor) || document.getElementById('editor');
+    }
+    function rememberEditorWorkPosition() {
+        var editor = ed();
+        var area = document.getElementById('editorArea');
+        var range = null;
+        try {
+            var selection = window.getSelection();
+            if (selection && selection.rangeCount) {
+                var candidate = selection.getRangeAt(0);
+                var insideStart = candidate.startContainer === editor || editor.contains(candidate.startContainer);
+                var insideEnd = candidate.endContainer === editor || editor.contains(candidate.endContainer);
+                if (insideStart && insideEnd) range = candidate.cloneRange();
+            }
+        } catch (e) {}
+        editorWorkPosition = {
+            editor: editor,
+            range: range,
+            scrollTop: area ? area.scrollTop : 0,
+            scrollLeft: area ? area.scrollLeft : 0,
+            windowX: window.pageXOffset || 0,
+            windowY: window.pageYOffset || 0
+        };
+    }
+    function restoreEditorWorkPosition(focusEditor, clearAfter) {
+        var state = editorWorkPosition;
+        if (!state) return;
+        var restore = function () {
+            var editor = ed();
+            var area = document.getElementById('editorArea');
+            if (focusEditor && editor && editor === state.editor) {
+                try { editor.focus({ preventScroll: true }); } catch (eFocus) { try { editor.focus(); } catch (eFocus2) {} }
+                if (state.range) {
+                    try {
+                        var insideStart = state.range.startContainer === editor || editor.contains(state.range.startContainer);
+                        var insideEnd = state.range.endContainer === editor || editor.contains(state.range.endContainer);
+                        if (insideStart && insideEnd) {
+                            var selection = window.getSelection();
+                            selection.removeAllRanges();
+                            selection.addRange(state.range);
+                        }
+                    } catch (eRange) {}
+                }
+            }
+            if (area) {
+                area.scrollTop = state.scrollTop;
+                area.scrollLeft = state.scrollLeft;
+            }
+            try { window.scrollTo(state.windowX, state.windowY); } catch (eScroll) {}
+            if (clearAfter && editorWorkPosition === state) editorWorkPosition = null;
+        };
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(restore);
+        else window.setTimeout(restore, 0);
     }
     function company() {
         return (window.abene && window.abene.companyData) || {};
@@ -55,10 +120,35 @@
         var editor = ed();
         if (!editor) return false;
         if (editor.querySelector('[data-abene-block], table, img, h1, h2')) return true;
-        var text = (editor.innerText || '').replace(/\u00a0/g, ' ').trim();
+        /* Ignore page decorations (page numbers, headers, watermarks); any real typed text,
+           even a short line, is content that must never be replaced silently. */
+        var probe = editor.cloneNode(true);
+        probe.querySelectorAll('.abene-page-flow, .page-decoration, .page-chrome, .watermark, .abene-wm, .hf-brand')
+            .forEach(function (el) { el.remove(); });
+        var text = (probe.textContent || '').replace(/[\u00a0\u200b]/g, ' ').trim();
         if (!text) return false;
         if (/Comece a escrever|Commencez à|Start typing|Empiece a escribir/.test(text) && text.length < 90) return false;
-        return text.length > 30;
+        return true;
+    }
+    function hasTrailingManualPageBreak(editor) {
+        var node = editor && editor.lastElementChild;
+        while (node) {
+            var classes = node.classList;
+            if (classes && (classes.contains('abene-page-flow') || classes.contains('watermark') ||
+                classes.contains('abene-wm') || classes.contains('abene-footnotes') ||
+                classes.contains('page-decoration'))) {
+                node = node.previousElementSibling;
+                continue;
+            }
+            if (node.tagName === 'P' && !node.hasAttribute('data-abene-block') &&
+                !(node.querySelector && node.querySelector('img, table, video, canvas, svg, hr, [data-abene-block]')) &&
+                !String(node.textContent || '').replace(/[\u200b\u00a0]/g, ' ').trim()) {
+                node = node.previousElementSibling;
+                continue;
+            }
+            return !!(classes && classes.contains('page-break-marker'));
+        }
+        return false;
     }
     function finishInsert() {
         relabelWorkSite();
@@ -85,23 +175,45 @@
         }, 1800);
         return block;
     }
+    /* Pagination splits a long paper into continuation containers
+       (data-abene-cont="block", data-abene-origin-block=kind). When the paper
+       is rewritten in place, those old parts must go too, otherwise their
+       content (e.g. the signature block) is duplicated on an extra page. */
+    function removePaperContinuations(block, kind) {
+        var node = block && block.nextElementSibling;
+        while (node) {
+            var next = node.nextElementSibling;
+            if (node.classList && node.classList.contains('abene-page-flow')) { node = next; continue; }
+            if (node.getAttribute && node.getAttribute('data-abene-cont') === 'block' &&
+                node.getAttribute('data-abene-origin-block') === kind) {
+                node.parentNode.removeChild(node);
+                node = next;
+                continue;
+            }
+            break;
+        }
+    }
     function composeDocument(kind, html, mode) {
         var editor = ed();
         if (!editor) return;
         var existing = editor.querySelector('[data-abene-block="' + kind + '"]');
         if (existing && mode !== 'replace-doc') {
+            removePaperContinuations(existing, kind);
             existing.outerHTML = html;
             finishInsert();
+            restoreEditorWorkPosition(false, false);
             return;
         }
         var replaceDoc = mode === 'replace-doc' || !editorHasContent();
         if (replaceDoc) {
             editor.innerHTML = html;
         } else {
-            editor.insertAdjacentHTML('beforeend',
-                '<div class="page-break-marker" contenteditable="false" aria-label="Quebra de página"></div>' + html);
+            var breakHtml = hasTrailingManualPageBreak(editor) ? '' :
+                '<div class="page-break-marker" contenteditable="false" aria-label="Quebra de página"></div>';
+            editor.insertAdjacentHTML('beforeend', breakHtml + html);
         }
         finishInsert();
+        if (mode !== 'replace-doc') restoreEditorWorkPosition(false, false);
     }
     function chosenMode(radioName) {
         var picked = document.querySelector('input[name="' + radioName + '"]:checked');
@@ -116,9 +228,8 @@
         var existing = editor && editor.querySelector('[data-abene-block="' + kind + '"]');
         var mode = chosenMode(radioName);
         var current = String(data.number || '').trim();
-        var existingStatus = paperStatusOf(existing);
         var keeping = existing && mode !== 'replace-doc' && current && existing.getAttribute('data-abene-number') === current;
-        if (keeping && existingStatus === 'final') return current;
+        if (keeping) return current;
         if (!consume) return current || nextNumber(prefix, storageKey, false);
         if (!current) return nextNumber(prefix, storageKey, true);
         nextNumber(prefix, storageKey, true);
@@ -1129,21 +1240,36 @@
     }
 
     window.openDevisModal = function () {
+        rememberEditorWorkPosition();
         if (typeof applyCompanyDefaults === 'function') applyCompanyDefaults();
-        var finalDevis = ed() && ed().querySelector('[data-abene-block="devis"][data-abene-status="final"]');
-        if (finalDevis) {
+        var currentDevis = ed() && ed().querySelector('[data-abene-block="devis"]');
+        if (currentDevis && paperStatusOf(currentDevis) !== 'draft') {
             toastMsg('previewEditFinalWarn', 'Este orçamento é definitivo. Use « Copiar como novo » no Arquivo ou nas Versões para o modificar.');
+            return;
+        }
+        if (currentDevis && !decodePayload(currentDevis)) {
+            toastMsg('draftEditNoData', 'Este rascunho não tem campos estruturados. Edite o texto diretamente no documento; nada foi alterado.');
+            revealPaperInEditor('devis');
             return;
         }
         var num = document.getElementById('devisNumber');
         if (num) num.value = nextNumber('ORC', 'abeneOrcCounter', false);
         var hasExistingQuote = !!(ed() && ed().querySelector('[data-abene-block="devis"]'));
+        var modalTitle = document.querySelector('#devisModal .modal-header h3');
+        if (modalTitle) modalTitle.textContent = hasExistingQuote
+            ? ui('editCurrentQuoteDraft', 'Editar rascunho atual')
+            : ui('devisTitle', 'Criar orçamento');
         var has = editorHasContent();
         var append = document.getElementById('devisModeAppend');
         var replace = document.getElementById('devisModeReplace');
-        if (append) append.checked = has;
-        if (replace) replace.checked = !has;
-        ensurePaperLetterhead();
+        if (append) append.checked = hasExistingQuote || has;
+        if (replace) {
+            replace.checked = !hasExistingQuote && !has;
+            replace.disabled = hasExistingQuote;
+        }
+        var editHint = document.getElementById('devisEditModeHint');
+        if (editHint) editHint.style.display = hasExistingQuote ? 'block' : 'none';
+        if (!hasExistingQuote) ensurePaperLetterhead();
         prefillFromDocument('devis');
         hydrateFromEditor('devis');
         if (!hasExistingQuote) applyQuoteConditionDefaults();
@@ -1170,8 +1296,11 @@
     window.__abeneOpenDevisModalImpl = window.openDevisModal;
 
     window.openReceiptModal = function () {
+        rememberEditorWorkPosition();
         if (typeof applyCompanyDefaults === 'function') applyCompanyDefaults();
-        var finalReceipt = ed() && ed().querySelector('[data-abene-block="receipt"][data-abene-status="final"]');
+        var currentReceipt = ed() && ed().querySelector('[data-abene-block="receipt"]');
+        /* Older receipts without data-abene-status are treated as final too. */
+        var finalReceipt = currentReceipt && paperStatusOf(currentReceipt) !== 'draft' ? currentReceipt : null;
         if (finalReceipt) {
             toastMsg('previewEditFinalWarn', 'Este recibo é definitivo. Use « Copiar como novo » no Arquivo ou nas Versões para o modificar.');
             return;
@@ -1185,9 +1314,17 @@
         var has = editorHasContent();
         var append = document.getElementById('receiptModeAppend');
         var replace = document.getElementById('receiptModeReplace');
-        if (append) append.checked = has;
-        if (replace) replace.checked = !has;
-        ensurePaperLetterhead();
+        var hasExistingReceipt = !!currentReceipt;
+        if (append) append.checked = hasExistingReceipt || has;
+        if (replace) {
+            replace.checked = !hasExistingReceipt && !has;
+            replace.disabled = hasExistingReceipt;
+        }
+        var recTitle = document.querySelector('#receiptModal .modal-header h3');
+        if (recTitle) recTitle.textContent = hasExistingReceipt
+            ? ui('editCurrentReceiptDraft', 'Editar rascunho do recibo')
+            : ui('receiptTitle', 'Criar recibo');
+        if (!hasExistingReceipt) ensurePaperLetterhead();
         prefillFromDocument('receipt');
         hydrateFromEditor('receipt');
         var rDate = document.getElementById('receiptDate');
@@ -1282,6 +1419,7 @@
         var hint = document.getElementById('paperPreviewHint');
         var draftBtn = document.getElementById('paperPreviewDraftBtn');
         var finalBtn = document.getElementById('paperPreviewFinalBtn');
+        var editDraftBtn = document.getElementById('paperPreviewEditDraftBtn');
         var backBtn = document.querySelector('#paperPreviewModal [data-i18n="previewBack"]');
         var viewDraft = document.getElementById('previewViewDraft');
         var viewFinal = document.getElementById('previewViewFinal');
@@ -1329,6 +1467,7 @@
         if (viewCompare) viewCompare.classList.toggle('on', view === 'compare');
         var alreadyFinal = st.source === 'editor' && st.existingStatus === 'final';
         var alreadyDraft = st.source === 'editor' && st.existingStatus === 'draft';
+        if (editDraftBtn) editDraftBtn.style.display = alreadyDraft && isQuote ? '' : 'none';
         if (draftBtn) draftBtn.style.display = (alreadyFinal || alreadyDraft) ? 'none' : '';
         if (finalBtn) finalBtn.style.display = alreadyFinal ? 'none' : '';
         if (backBtn) {
@@ -1370,6 +1509,7 @@
         var overlay = document.getElementById('paperPreviewModal');
         var sheet = document.getElementById('paperPreviewSheet');
         if (!overlay || !sheet) return;
+        holdPreviewZoom();
         var view = st.view === 'final' ? 'final' : (st.view === 'compare' ? 'compare' : 'draft');
         var data = st.data;
         var colFinal = document.getElementById('paperPreviewColFinal');
@@ -1458,8 +1598,13 @@
         if (isQuote) setField('devisNumber', data.number);
         else setField('receiptNumber', data.number);
         var mode = chosenMode(radio);
-        if (mode === 'replace-doc' && editorHasContent() && !confirm(ui('cReplaceDoc', 'Substituir o documento atual?'))) return null;
         var editorBefore = ed();
+        var existingPaper = editorBefore && editorBefore.querySelector('[data-abene-block="' + kind + '"]');
+        if (isQuote && existingPaper && mode === 'replace-doc') {
+            toastMsg('quoteReplaceBlocked', 'Já existe um orçamento neste documento. A edição deve substituir apenas o bloco do orçamento; o relatório não será trocado.');
+            return null;
+        }
+        if (mode === 'replace-doc' && editorHasContent() && !confirm(ui('cReplaceDoc', 'Substituir o documento atual?'))) return null;
         var previousHtml = editorBefore ? editorBefore.innerHTML : '<p></p>';
         var html = isQuote ? buildQuoteHTML(data, { status: status }) : buildReceiptHTML(data, { status: status });
         composeDocument(kind, html, mode);
@@ -1586,6 +1731,47 @@
         if (overlay) overlay.classList.remove('visible');
         previewState = null;
         document.body.classList.remove('paper-preview-print');
+        releasePreviewZoom();
+    };
+    window.editCurrentDevisDraft = function () {
+        var editor = ed();
+        var block = editor && editor.querySelector('[data-abene-block="devis"]');
+        if (!block) {
+            toastMsg('previewNoneQuote', 'Ainda não há orçamento no documento. Preencha o formulário e pré-visualize.');
+            return false;
+        }
+        if (paperStatusOf(block) !== 'draft') {
+            toastMsg('previewEditFinalWarn', 'Este orçamento é definitivo. Use « Copiar como novo » para o modificar.');
+            return false;
+        }
+        if (!decodePayload(block)) {
+            toastMsg('draftEditNoData', 'Este rascunho não tem campos estruturados. Edite o texto diretamente no documento; nada foi alterado.');
+            revealPaperInEditor('devis');
+            return true;
+        }
+        if (previewState) window.closePaperPreview();
+        window.openDevisModal();
+        return true;
+    };
+    window.editCurrentReceiptDraft = function () {
+        var editor = ed();
+        var block = editor && editor.querySelector('[data-abene-block="receipt"]');
+        if (!block) {
+            toastMsg('previewNoneReceipt', 'Ainda não há recibo no documento. Preencha o formulário e pré-visualize.');
+            return false;
+        }
+        if (paperStatusOf(block) !== 'draft') {
+            toastMsg('previewEditFinalWarn', 'Este recibo é definitivo. Use « Copiar como novo » no Arquivo ou nas Versões para o modificar.');
+            return false;
+        }
+        if (!decodePayload(block)) {
+            toastMsg('draftEditNoData', 'Este rascunho não tem campos estruturados. Edite o texto diretamente no documento; nada foi alterado.');
+            revealPaperInEditor('receipt');
+            return true;
+        }
+        if (previewState) window.closePaperPreview();
+        window.openReceiptModal();
+        return true;
     };
     window.printPaperPreview = function () {
         document.body.classList.add('paper-preview-print');
@@ -1763,6 +1949,12 @@
         status = status === 'final' ? 'final' : 'draft';
         if (status === 'final' && !confirm(ui('previewConfirmFinal', 'Confirmar este papel como versão definitiva? O número será reservado e deixa de ser rascunho.'))) return;
         var kind = previewState.kind;
+        var editorBeforeCommit = ed();
+        var paperBeforeCommit = editorBeforeCommit
+            ? editorBeforeCommit.querySelector('[data-abene-block="' + kind + '"]') : null;
+        var updatingQuoteDraft = status === 'draft' && paperBeforeCommit && paperStatusOf(paperBeforeCommit) === 'draft';
+        var archiveDraftId = updatingQuoteDraft && window.abene && window.abene.documentState
+            ? String(window.abene.documentState.archiveEntryId || '') : '';
         if (previewState.source !== 'form' && previewState.data) {
             if (kind === 'devis') hydrateQuoteForm(previewState.data);
             else hydrateReceiptForm(previewState.data);
@@ -1772,10 +1964,25 @@
         if (status === 'draft') {
             if (typeof closeModal === 'function') closeModal(kind === 'devis' ? 'devisModal' : 'receiptModal');
             window.closePaperPreview();
-            toastMsg(kind === 'devis' ? 'toastQuoteDraft' : 'toastReceiptDraft',
-                kind === 'devis'
-                    ? 'Rascunho do orçamento inserido. Confirme a versão definitiva quando estiver pronto.'
-                    : 'Rascunho do recibo inserido. Confirme a versão definitiva quando estiver pronto.');
+            restoreEditorWorkPosition(true, true);
+            if (archiveDraftId && typeof saveDocument === 'function') {
+                try {
+                    saveDocument({ silent: true });
+                    if (kind === 'devis') toastMsg('toastQuoteDraftArchiveUpdated', 'Rascunho do orçamento atualizado no documento e no Arquivo.');
+                    else toastMsg('toastReceiptDraftArchiveUpdated', 'Rascunho do recibo atualizado no documento e no Arquivo.');
+                } catch (eArchiveSave) {
+                    toastMsg('toastQuoteDraftArchiveFailed', 'O orçamento foi atualizado no editor, mas o Arquivo não confirmou a gravação. Não feche o documento e tente Guardar novamente.');
+                }
+            } else if (updatingQuoteDraft && kind === 'devis') {
+                toastMsg('toastQuoteDraftUpdated', 'Rascunho do orçamento atualizado. O restante do relatório foi preservado.');
+            } else if (updatingQuoteDraft) {
+                toastMsg('toastReceiptDraftUpdated', 'Rascunho do recibo atualizado. O restante do relatório foi preservado.');
+            } else {
+                toastMsg(kind === 'devis' ? 'toastQuoteDraft' : 'toastReceiptDraft',
+                    kind === 'devis'
+                        ? 'Rascunho do orçamento inserido. Confirme a versão definitiva quando estiver pronto.'
+                        : 'Rascunho do recibo inserido. Confirme a versão definitiva quando estiver pronto.');
+            }
         } else {
             var data = result.data;
             Promise.resolve(result.pdfPromise).then(function () {
@@ -1798,20 +2005,17 @@
                 if (typeof result.recordFinal === 'function') result.recordFinal();
                 if (typeof closeModal === 'function') closeModal(kind === 'devis' ? 'devisModal' : 'receiptModal');
                 window.closePaperPreview();
+                restoreEditorWorkPosition(true, true);
                 persistLocal();
                 if (typeof window.abeneSheetsPush === 'function') window.abeneSheetsPush('final').catch(function () {});
                 toastMsg(kind === 'devis' ? 'toastQuoteFinal' : 'toastReceiptFinal',
                     kind === 'devis' ? 'Orçamento confirmado, PDF final preservado no Arquivo.' : 'Recibo confirmado, PDF final preservado no Arquivo.');
-                setTimeout(function () { revealPaperInEditor(kind); }, 40);
             }).catch(function () {
                 if (typeof result.rollback === 'function') result.rollback();
                 toastMsg('pdfFail', 'A finalização não foi concluída porque o PDF final não pôde ser preservado.');
             });
             return;
         }
-        setTimeout(function () {
-            revealPaperInEditor(kind);
-        }, 40);
     };
     window.commitPaperFromForm = function (kind, status) {
         kind = kind === 'receipt' ? 'receipt' : 'devis';

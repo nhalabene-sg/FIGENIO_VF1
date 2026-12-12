@@ -33,6 +33,7 @@
             cover: true,
             titlepage: true,
             toc: false,
+            tocExplicit: false,
             signs: false,
             confidential: false,
             annex: false,
@@ -49,7 +50,15 @@
         var o = defaultOpts();
         try {
             var saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-            if (saved && typeof saved === 'object') Object.assign(o, saved);
+            if (saved && typeof saved === 'object') {
+                Object.assign(o, saved);
+                // Older presets turned the TOC on automatically. Treat that saved
+                // value as implicit until the user has explicitly used its checkbox.
+                if (typeof saved.tocExplicit !== 'boolean' && saved.toc === true) {
+                    o.toc = false;
+                    o.tocExplicit = false;
+                }
+            }
         } catch (e) {}
         return o;
     }
@@ -396,10 +405,9 @@
     }
 
     function reportSkeleton() {
-        return '<h1>' + esc(tt('tplReportBody')) + '</h1>' +
-            '<h2>' + esc(tt('tplIntro')) + '</h2><p></p>' +
-            '<h2>' + esc(tt('tplAnalysis')) + '</h2><p></p>' +
-            '<h2>' + esc(tt('tplConclusion')) + '</h2><p></p>';
+        // A standard report starts with an empty body; users add headings and
+        // request a table of contents only when they are ready.
+        return '<p></p>';
     }
 
     function letterSkeleton() {
@@ -425,6 +433,7 @@
     }
 
     function bodySkeleton(opts, meta) {
+        if (opts && opts.bodyMode === 'blank') return '<p></p>';
         if (opts && (opts.skeleton === 'letter' || opts.style === 'carta')) return letterSkeleton();
         if (opts && (opts.skeleton === 'minutes' || opts.kind === 'minutes')) return minutesSkeleton();
         if (opts && (opts.skeleton === 'tech' || opts.kind === 'tech')) return techSkeleton(meta);
@@ -541,6 +550,7 @@
 
     window.onModeloCheck = function (which) {
         var o = readUi();
+        if (which === 'toc') o.tocExplicit = true;
         if (which === 'cover' && o.cover) {
             var df = document.getElementById('mdlDiffFirst');
             if (df) { df.checked = true; o.differentFirst = true; }
@@ -601,13 +611,14 @@
         if (typeof updateSaveStatus === 'function') updateSaveStatus();
     };
 
-    window.applyModeloPreset = function (kind) {
+    window.applyModeloPreset = function (kind, settings) {
         var o = readUi();
+        settings = settings || {};
         if (kind === 'tech') {
             o.style = 'tecnico';
             o.cover = true;
             o.titlepage = true;
-            o.toc = true;
+            o.toc = o.tocExplicit ? !!o.toc : false;
             o.annex = true;
             o.confidential = false;
             o.signs = true;
@@ -616,13 +627,14 @@
             o.footer = true;
             o.differentFirst = true;
             o.skeleton = 'tech';
+            o.bodyMode = settings.bodyMode === 'blank' ? 'blank' : 'guided';
             o.kind = 'tech';
-            o.replaceBody = true;
+            o.replaceBody = settings.preserveBody ? false : true;
         } else if (kind === 'inspection') {
             o.style = 'inspecao';
             o.cover = true;
             o.titlepage = true;
-            o.toc = true;
+            o.toc = o.tocExplicit ? !!o.toc : false;
             o.annex = true;
             o.confidential = false;
             o.signs = true;
@@ -631,6 +643,7 @@
             o.footer = true;
             o.differentFirst = true;
             o.skeleton = 'inspection';
+            o.bodyMode = 'guided';
             o.kind = 'inspection';
             o.replaceBody = true;
         } else if (kind === 'letter') {
@@ -787,7 +800,7 @@
             if (type === 'rapport') {
                 try { if (typeof saveDocument === 'function') saveDocument({ silent: true }); } catch (eSave) {}
                 if (typeof closeModal === 'function') closeModal('templatesModal');
-                window.applyModeloPreset('tech');
+                window.applyModeloPreset('tech', { bodyMode: 'blank', preserveBody: true });
                 if (typeof renameDocument === 'function') renameDocument(tt('tplReport') || 'Relatório');
                 return;
             }
