@@ -104,11 +104,95 @@
         if (isNaN(d.getTime())) d = new Date();
         return d.toLocaleDateString('pt-PT');
     }
+    /* Highest number already used for this prefix/year in the shared Arquivo.
+       The Arquivo is pulled from Google Sheets, so it contains the documents made on
+       every device (PC, phone). Before this, each device only had its own local
+       counter and two devices could issue the same ORC/REC number. */
+    function highestKnownNumber(prefix, year) {
+        var re = new RegExp(prefix + '-' + year + '-(\\d{3,6})', 'g');
+        var max = 0;
+        function scan(v) {
+            if (!v) return;
+            String(v).replace(re, function (all, digits) {
+                var n = parseInt(digits, 10);
+                if (n > max) max = n;
+                return all;
+            });
+        }
+        var entries = [];
+        try {
+            if (window.abeneArquivoApi && typeof window.abeneArquivoApi.allEntries === 'function') {
+                entries = window.abeneArquivoApi.allEntries() || [];
+            }
+            if (!entries.length) {
+                var rawList = JSON.parse(localStorage.getItem('abeneArquivoV1') || '[]');
+                entries = Array.isArray(rawList) ? rawList : (rawList.entries || rawList.items || []);
+            }
+        } catch (eList) {}
+        entries.forEach(function (e) {
+            if (!e) return;
+            scan(e.number); scan(e.numero); scan(e.name); scan(e.title); scan(e.html || e.content);
+        });
+        try {
+            var shared = JSON.parse(localStorage.getItem('abeneSharedMaxNumbers') || '{}') || {};
+            var sm = Number(shared[prefix + '-' + year]) || 0;
+            if (sm > max) max = sm;
+        } catch (eSh) {}
+        return max;
+    }
+    /* Read-only PULL from Google Sheets: keeps only the highest ORC/REC/DOC numbers seen
+       (stored in abeneSharedMaxNumbers). Nothing local is replaced. */
+    var sharedFetchAt = 0;
+    function fetchSharedNumbers() {
+        try {
+            if (typeof window.abeneSheetsCall !== 'function') return;
+            if (typeof window.abeneSheetsEnabled === 'function' && !window.abeneSheetsEnabled()) return;
+            if (navigator.onLine === false) return;
+            if (Date.now() - sharedFetchAt < 20000) return;
+            sharedFetchAt = Date.now();
+            window.abeneSheetsCall('PULL').then(function (json) {
+                var list = (json && json.arquivo) || [];
+                var year = new Date().getFullYear();
+                var store = {};
+                try { store = JSON.parse(localStorage.getItem('abeneSharedMaxNumbers') || '{}') || {}; } catch (eS) {}
+                ['ORC', 'REC', 'DOC'].forEach(function (prefix) {
+                    var re = new RegExp(prefix + '-' + year + '-(\\d{3,6})', 'g');
+                    var max = 0;
+                    list.forEach(function (e) {
+                        String((e && (e.name || '')) + ' ' + (e && (e.html || ''))).replace(re, function (all, d) {
+                            var n = parseInt(d, 10);
+                            if (n > max) max = n;
+                            return all;
+                        });
+                    });
+                    var key = prefix + '-' + year;
+                    if (max > (Number(store[key]) || 0)) store[key] = max;
+                });
+                try { localStorage.setItem('abeneSharedMaxNumbers', JSON.stringify(store)); } catch (eW) {}
+                refreshProposedNumber();
+            }).catch(function () {});
+        } catch (eF) {}
+    }
+    function refreshProposedNumber() {
+        [['devisNumber', 'ORC', 'abeneOrcCounter', 'devis'], ['receiptNumber', 'REC', 'abeneRecCounter', 'receipt']].forEach(function (d) {
+            var input = document.getElementById(d[0]);
+            if (!input) return;
+            var editor = ed();
+            var existing = editor && editor.querySelector('[data-abene-block="' + d[3] + '"]');
+            if (existing && existing.getAttribute('data-abene-number') === input.value) return;
+            if (input.dataset.userEdited === '1') return;
+            var proposed = nextNumber(d[1], d[2], false);
+            if (/^[A-Z]{3}-\d{4}-\d+$/.test(input.value || '') || !input.value) input.value = proposed;
+        });
+    }
     function nextNumber(prefix, storageKey, consume) {
         var year = new Date().getFullYear();
         var data = { year: year, n: 0 };
         try { data = Object.assign(data, JSON.parse(localStorage.getItem(storageKey) || '{}')); } catch (e) {}
         if (data.year !== year) { data.year = year; data.n = 0; }
+        var known = 0;
+        try { known = highestKnownNumber(prefix, year); } catch (eKnown) {}
+        if (known > (Number(data.n) || 0)) data.n = known;
         var n = (Number(data.n) || 0) + 1;
         if (consume) {
             data.n = n;
@@ -1240,6 +1324,8 @@
     }
 
     window.openDevisModal = function () {
+        /* Read (only) the numbers already used on the other devices, so the proposed number is current. */
+        fetchSharedNumbers();
         rememberEditorWorkPosition();
         if (typeof applyCompanyDefaults === 'function') applyCompanyDefaults();
         var currentDevis = ed() && ed().querySelector('[data-abene-block="devis"]');
@@ -1296,6 +1382,8 @@
     window.__abeneOpenDevisModalImpl = window.openDevisModal;
 
     window.openReceiptModal = function () {
+        /* Read (only) the numbers already used on the other devices, so the proposed number is current. */
+        fetchSharedNumbers();
         rememberEditorWorkPosition();
         if (typeof applyCompanyDefaults === 'function') applyCompanyDefaults();
         var currentReceipt = ed() && ed().querySelector('[data-abene-block="receipt"]');
