@@ -1360,7 +1360,8 @@
             }
         }
         if (node.classList.contains('gr-sign-block') || node.classList.contains('gr-brand-text') ||
-            node.classList.contains('gr-party-cell') || node.classList.contains('abene-keep-together')) {
+            node.classList.contains('gr-party-cell') ||
+            (node.classList.contains('abene-keep-together') && !/^(P|H[1-6]|LI)$/.test(node.tagName))) {
             Array.from(node.childNodes || []).forEach(function (ch) {
                 if (typeof root.docxPushBlock === 'function') root.docxPushBlock(ch, children, api);
             });
@@ -1405,7 +1406,7 @@
                 }
                 if (node.classList.contains('devis-container') || node.classList.contains('receipt-container') ||
                     node.classList.contains('gr-sign-block') || node.classList.contains('gr-totals-wrap') ||
-                    node.classList.contains('abene-keep-together') ||
+                    (node.classList.contains('abene-keep-together') && !/^(P|H[1-6]|LI)$/.test(node.tagName)) ||
                     (node.getAttribute && (node.getAttribute('data-abene-block') === 'devis' || node.getAttribute('data-abene-block') === 'receipt'))) {
                     /* gr-totals-wrap: prefer commercial chrome (right-aligned totals) */
                     if (node.classList.contains('gr-totals-wrap') && emitCommercialChrome(node, children, api)) return;
@@ -1596,7 +1597,7 @@
                 children: items
             };
         });
-        return ctx.Packer.toBlob(new ctx.Document({ sections: sections, footnotes: root._abeneDocxFootnotes || undefined }));
+        return ctx.Packer.toBlob(new ctx.Document({ sections: sections, footnotes: root._abeneDocxFootnotes || undefined, numbering: typeof root.abeneDocxListNumbering === 'function' ? root.abeneDocxListNumbering() : undefined }));
     }
 
         function notifyDocxLimitsOnce(opts) {
@@ -2030,6 +2031,7 @@ function pdfOptions(g, filename) {
                     });
                 });
                 var doc = new D.Document({
+                    numbering: typeof root.abeneDocxListNumbering === 'function' ? root.abeneDocxListNumbering() : undefined,
                     sections: [{
                         properties: {
                             page: {

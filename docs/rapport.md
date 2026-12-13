@@ -580,3 +580,17 @@ Corrigé :
 - Téléphone : en touchant une photo, le panneau s'ouvrait sous le doigt et le même toucher appuyait sur un bouton du panneau (ex. « 100 % ») ; ce toucher fantôme est ignoré.
 - Téléphone : panneau image plus compact, et la photo touchée défile au-dessus du panneau.
 - Téléphone, vue Page : faire défiler avec le doigt ne déplaçait pas la page (pages 2 et suivantes inaccessibles) — corrigé.
+
+## 13/12/2026 (soir) — Paragraphes, rédaction, raccourcis clavier, pages automatiques
+
+Tests (ordinateur en portugais et en français, téléphone) : Entrée, Maj+Entrée, Retour arrière, titres, alignements, retraits (gauche, 1re ligne, suspendu), espacements avant/après, interligne, « lié au suivant », listes numérotées et à puces avec sous-niveaux, saut de page, coller du texte, Ctrl+Z/Y, gras/italique/souligné, taille de police, Rechercher, Guardar, Lien, Sélectionner tout ; puis export PDF et Word.
+
+Corrigé :
+- Ctrl+Z annulait tout ce qui avait été tapé depuis la dernière pause (et Ctrl+Y ne rétablissait plus rien). Maintenant une étape par Entrée, par suite de Retour arrière/Suppr, Tab, coller ou couper — comme Word (y compris clavier du téléphone).
+- Entrée à la fin d'un titre : le paragraphe suivant redevient « Normal ».
+- Coller du texte simple (e-mail, notes, WhatsApp) : chaque ligne devient un paragraphe (avant tout était collé sur une seule ligne).
+- Taille de police au clavier : Ctrl+] / Ctrl+[ (±1 pt) et Ctrl+Maj+> / Ctrl+Maj+< (taille suivante/précédente, 13 → 14) fonctionnent à chaque appui ; une nouvelle taille ou couleur remplace l'ancienne au lieu de s'empiler.
+- Word (.docx) : les retraits, 1re ligne/retrait suspendu, espaces avant/après, interligne, « lié au suivant », « lignes solidaires » sont maintenant transmis (avant seul l'alignement passait). Les listes sont de vraies listes Word (numéros/puces, sous-niveaux, renumérotation par liste).
+- Pages : une page pleine à l'écran donnait 2 pages dans Word (interligne de Word plus grand). L'interligne Word est maintenant calculé pour avoir les mêmes lignes par page qu'à l'écran et dans le PDF. Dans Word, le chiffre affiché peut donc différer (ex. « Multiple 1,23 » pour un 1,5 choisi dans l'application) mais la mise en page est identique.
+
+Pages automatiques : aucune page n'est créée sans raison — document vide = 1 page, la page 2 n'apparaît que quand le texte déborde ou avec Ctrl+Entrée, et elle disparaît dès qu'elle est vidée ; PDF et Word d'un rapport court = 1 page. Côté Google Sheets, le script ne crée que ses onglets fixes une seule fois s'ils manquent ; aucun Google Docs n'est créé sans clic sur G+.

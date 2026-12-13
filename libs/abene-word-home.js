@@ -84,8 +84,60 @@
             span.appendChild(document.createTextNode('\u200b'));
             range.insertNode(span);
         } else {
+            /* Selection = the whole text of an existing span (e.g. after a first size change):
+               change that span instead of nesting one more around the same text. */
+            var host = range.commonAncestorContainer;
+            if (host.nodeType === 3) host = host.parentNode;
+            var selText = range.toString();
+            var target = null;
+            while (host && host !== editor && host.tagName === 'SPAN' && !host.classList.length &&
+                   host.textContent === selText) {
+                target = host;
+                host = host.parentNode;
+            }
+            if (target) {
+                for (var ti = 0; ti < span.style.length; ti++) {
+                    var tp = span.style[ti];
+                    target.style.setProperty(tp, span.style.getPropertyValue(tp));
+                }
+                Array.prototype.slice.call(target.querySelectorAll('[style]')).forEach(function (el) {
+                    for (var tj = 0; tj < span.style.length; tj++) el.style.removeProperty(span.style[tj]);
+                    if (!el.getAttribute('style')) el.removeAttribute('style');
+                    if (el.tagName === 'SPAN' && !el.attributes.length) {
+                        while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+                        el.parentNode.removeChild(el);
+                    }
+                });
+                try {
+                    var tr = document.createRange();
+                    tr.selectNodeContents(target);
+                    sel.removeAllRanges();
+                    sel.addRange(tr);
+                } catch (eT) {}
+                if (typeof saveUndoState === 'function') saveUndoState();
+                return;
+            }
             span.appendChild(range.extractContents());
+            /* The new setting must win over the same setting already inside the selection
+               (e.g. a second Ctrl+] or a new size wrapped around an older one had no visible
+               effect). Strip those properties inside, drop spans left empty, keep the text selected. */
+            var props = [];
+            for (var pi = 0; pi < span.style.length; pi++) props.push(span.style[pi]);
+            Array.prototype.slice.call(span.querySelectorAll('[style]')).forEach(function (el) {
+                props.forEach(function (pr) { el.style.removeProperty(pr); });
+                if (!el.getAttribute('style')) el.removeAttribute('style');
+                if (el.tagName === 'SPAN' && !el.attributes.length) {
+                    while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+                    el.parentNode.removeChild(el);
+                }
+            });
             range.insertNode(span);
+            try {
+                var nr = document.createRange();
+                nr.selectNodeContents(span);
+                sel.removeAllRanges();
+                sel.addRange(nr);
+            } catch (eSel) {}
         }
         if (typeof saveUndoState === 'function') saveUndoState();
     }
@@ -400,13 +452,16 @@
     window.stepFontSize = function (delta) {
         var inp = document.getElementById('fontSize');
         var current = Number(inp && inp.value) || 11;
-        var idx = WORD_SIZES.indexOf(current);
-        if (idx < 0) {
-            idx = WORD_SIZES.findIndex(function (s) { return s >= current; });
-            if (idx < 0) idx = WORD_SIZES.length - 1;
+        /* next size of the list above / below the current one (13 -> 14, not 16) */
+        var next;
+        if (delta > 0) {
+            next = WORD_SIZES.find(function (s) { return s > current; });
+            if (next === undefined) next = WORD_SIZES[WORD_SIZES.length - 1];
+        } else {
+            var lower = WORD_SIZES.filter(function (s) { return s < current; });
+            next = lower.length ? lower[lower.length - 1] : WORD_SIZES[0];
         }
-        idx = Math.max(0, Math.min(WORD_SIZES.length - 1, idx + (delta > 0 ? 1 : -1)));
-        window.changeFontSize(WORD_SIZES[idx]);
+        window.changeFontSize(next);
     };
 
     window.changeLineSpacing = function (val) {
@@ -1382,6 +1437,7 @@
             b.style.marginBottom = document.getElementById('dlgSpAfter').value + 'pt';
             var rule = document.getElementById('dlgLineRule').value;
             var at = document.getElementById('dlgLineAt').value;
+            b.setAttribute('data-abene-line-rule', rule);
             if (rule === 'exactly' || rule === 'atleast') b.style.lineHeight = at + 'pt';
             else if (rule === 'multiple') b.style.lineHeight = String(at || '1.08');
             else b.style.lineHeight = rule;

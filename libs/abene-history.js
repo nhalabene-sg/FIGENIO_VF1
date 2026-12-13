@@ -218,9 +218,20 @@
         }
     }
 
+    /* Word-like steps: the snapshot after typing was only taken 400 ms after the last key, so a
+       quick "type, Enter / Backspace, Ctrl+Z" undid everything typed since the last pause, and
+       the late snapshot then emptied the redo list. The pending state is now recorded just
+       before each Enter, Backspace/Delete run, Tab, paste or cut, and before Undo/Redo. */
+    function flushPending() {
+        if (!useEngine || restoring || excelMode()) return;
+        try { clearTimeout(root._saveTimeout); } catch (eT) {}
+        if (typing) record();
+    }
+
     function doUndo() {
         if (!useEngine) return false;
         if (excelMode()) return false;
+        if (typing) { flushPending(); forceNew = false; }
         if (stack.length < 2) return true;
         redo.push(stack.pop());
         restore(stack[stack.length - 1]);
@@ -230,6 +241,8 @@
     function doRedo() {
         if (!useEngine) return false;
         if (excelMode()) return false;
+        try { clearTimeout(root._saveTimeout); } catch (eT2) {}
+        if (typing) { flushPending(); if (!redo.length) return true; }
         if (!redo.length) return true;
         var snap = redo.pop();
         stack.push(snap);
@@ -249,6 +262,30 @@
         var editor = ed();
         if (!editor) return;
         bound = true;
+        var lastKey = '';
+        editor.addEventListener('keydown', function (e) {
+            if (excelMode() || e.ctrlKey || e.metaKey || e.altKey) return;
+            var k = e.key;
+            if (k === 'Enter' || k === 'Tab' || ((k === 'Backspace' || k === 'Delete') && lastKey !== k)) {
+                flushPending();
+                forceNew = true;
+            }
+            lastKey = k;
+        }, true);
+        /* Phone keyboards often send keydown "Unidentified": use beforeinput as well. */
+        var lastInputType = '';
+        editor.addEventListener('beforeinput', function (e) {
+            if (excelMode() || restoring) return;
+            var t = e.inputType || '';
+            var del = /^delete/.test(t);
+            if (t === 'insertParagraph' || t === 'insertLineBreak' || (del && !/^delete/.test(lastInputType))) {
+                flushPending();
+                forceNew = true;
+            }
+            lastInputType = t;
+        }, true);
+        editor.addEventListener('paste', function () { flushPending(); forceNew = true; }, true);
+        editor.addEventListener('cut', function () { flushPending(); forceNew = true; }, true);
         editor.addEventListener('input', function (e) {
             if (restoring || excelMode()) return;
             var t = e && e.inputType;
