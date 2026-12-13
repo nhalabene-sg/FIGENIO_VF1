@@ -1610,6 +1610,9 @@
         .modal-overlay.abene-win-moved {
             background: transparent;
         }
+        /* A dialog opened from the picture toolbar (caption, border...) must not sit under that toolbar:
+           the toolbar (z-index 3000) hid the dialog's OK button. Hide it while a dialog is open. */
+        body:has(.modal-overlay.visible) #imageToolbar.visible { visibility: hidden; }
 
         .modal {
             background: white;
@@ -4541,6 +4544,13 @@
                 min-height: 40px;
                 font-size: 13px;
             }
+            /* Picture sheet: smaller on the phone so the photo itself stays visible above it. */
+            .image-toolbar { max-height: 34dvh; padding: 6px 8px; gap: 6px; }
+            .image-toolbar-title { display: none; }
+            /* Room to scroll the last photo of the document above the sheet. */
+            body:has(#imageToolbar.visible) .editor-area { padding-bottom: 36dvh; }
+            .image-toolbar button { min-height: 36px; padding: 4px 10px; }
+            .image-toolbar input { width: 64px; }
             .modal-overlay {
                 align-items: flex-end;
                 padding: 0 0 max(0px, var(--abene-kb, 0px));
@@ -5779,7 +5789,11 @@
         body.abene-phone .status-metrics,
         body.abene-phone.abene-kb-open .status-metrics { display: none !important; }
 
-    </style>
+            /* Phone, page view: the page is placed with position:absolute inside #editorArea.
+           #editorArea must be its positioning box, otherwise swiping scrolled #editorArea while the
+           page stayed still (pages 2+ unreachable with the finger). */
+        body.abene-phone:not(.abene-excel-mode):not(.abene-printing) #editorArea { position: relative; }
+</style>
 </head>
 <body class="abene-print-layout">
 
@@ -9454,6 +9468,19 @@
             const rect = img.getBoundingClientRect();
             const ribbon = document.querySelector('.ribbon, .menu-bar');
             const ribbonBottom = ribbon ? ribbon.getBoundingClientRect().bottom : 56;
+            if (!toolbar.classList.contains('visible')) toolbar._abeneShownAt = Date.now();
+            if (!toolbar._abeneGhostGuard) {
+                /* Phone: the sheet opens on touch-down, right under the finger; the click the browser
+                   fires when the finger lifts then hit a sheet button (e.g. "100%") by itself.
+                   Ignore clicks on the sheet in the first moments after it opens. */
+                toolbar._abeneGhostGuard = true;
+                toolbar.addEventListener('click', function (ev) {
+                    if (Date.now() - (toolbar._abeneShownAt || 0) < 500) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                    }
+                }, true);
+            }
             toolbar.classList.add('visible');
             const barH = toolbar.offsetHeight || 88;
             const barW = toolbar.offsetWidth || 520;
@@ -9474,6 +9501,27 @@
                 btn.classList.toggle('on', btn.getAttribute('data-wrap') === mode);
             });
             positionImageHandles();
+            /* Phone: the picture panel is a bottom sheet. If the selected photo sits under it (or under
+               the ribbon), scroll so the photo stays visible between the two. */
+            if (window.innerWidth <= 820) {
+                try {
+                    const tbTop = toolbar.getBoundingClientRect().top;
+                    const r2 = img.getBoundingClientRect();
+                    if (r2.bottom > tbTop - 4 || r2.top < ribbonBottom + 4) {
+                        let sc = img.parentElement;
+                        while (sc && sc !== document.body) {
+                            const ov = getComputedStyle(sc).overflowY;
+                            if ((ov === 'auto' || ov === 'scroll') && sc.scrollHeight > sc.clientHeight + 2) break;
+                            sc = sc.parentElement;
+                        }
+                        if (!sc || sc === document.body) sc = document.scrollingElement;
+                        const room = Math.max(40, tbTop - ribbonBottom);
+                        const target = r2.height <= room - 16 ? ribbonBottom + (room - r2.height) / 2 : ribbonBottom + 8;
+                        sc.scrollTop += r2.top - target;
+                        requestAnimationFrame(positionImageHandles);
+                    }
+                } catch (ePhoneScroll) {}
+            }
         }
 
         function positionImageHandles() {
@@ -13523,7 +13571,7 @@ table { border-collapse: collapse; }
     <script src="libs/abene-toolbar.js?v=20261211-word-2"></script>
     <script src="libs/abene-commands.js?v=20260915-fx-1"></script>
     <script src="libs/abene-notes.js?v=20260915-dark-1"></script>
-    <script src="libs/abene-objects.js?v=20261211-word-2"></script>
+    <script src="libs/abene-objects.js?v=20261213-img-2"></script>
     <script src="libs/abene-modals.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-tables.js?v=20260915-sort-1"></script>
     <script src="libs/abene-document.js?v=20260915-vers-1"></script>

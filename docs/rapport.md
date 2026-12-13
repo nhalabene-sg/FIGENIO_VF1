@@ -566,3 +566,17 @@ Les deux défauts locaux prioritaires du rapport ont reçu un correctif, et un c
   4. **Fausse alerte « Gmail: atualizar Apps Script »** après une réponse PUSH sans informations sur les e-mails : l'indicateur ne change plus que sur une réponse qui décrit le script.
 - Observé, non corrigé : un appel PULL complet prend environ 16 s (il renvoie le HTML de tout l'Arquivo). Des appels rapprochés provoquent côté Google « O bloqueio expirou » ; la synchronisation a fini par passer seule.
 - Données de test laissées dans Google : 2 entrées Arquivo TESTE (dont un doublon du test), ORC-2026-0005 et REC-2026-0001. À supprimer depuis l'Arquivo quand l'utilisateur le souhaite.
+
+## 13/12/2026 — Images dans la mise en page
+
+Test avec de vraies photos de téléphone (4032×3024, 2 à 3 Mo, dont une avec orientation EXIF), sur ordinateur (1400 px) et téléphone (390 px) : insertion de 3 images d'un coup, taille 50 %, texte autour, légende, rotation, export PDF et Word.
+
+Déjà correct : photos allégées à l'insertion (~200 Ko, 1600 px), orientation EXIF respectée, texte autour, légende, PDF et Word fidèles.
+
+Corrigé :
+- Un simple clic sur une photo la sélectionnait puis la désélectionnait aussitôt (barre d'outils image qui ne restait pas ouverte) — capture du pointeur sur l'objet et non sur l'éditeur.
+- Rotation / recadrage d'une photo : elle était réenregistrée en PNG (plusieurs Mo) ; elle reste maintenant en JPEG (~245 Ko).
+- La barre d'outils image recouvrait la fenêtre « Legenda » (bouton OK caché) ; elle se masque pendant qu'une fenêtre est ouverte.
+- Téléphone : en touchant une photo, le panneau s'ouvrait sous le doigt et le même toucher appuyait sur un bouton du panneau (ex. « 100 % ») ; ce toucher fantôme est ignoré.
+- Téléphone : panneau image plus compact, et la photo touchée défile au-dessus du panneau.
+- Téléphone, vue Page : faire défiler avec le doigt ne déplaçait pas la page (pages 2 et suivantes inaccessibles) — corrigé.

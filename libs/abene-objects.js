@@ -460,6 +460,24 @@
         img.src = src;
     }
     window.abeneShrinkImageSrc = shrinkDataUrl;
+    /* Rotating or cropping a phone photo used to re-encode it as PNG, which turned a ~200 KB JPEG
+       into several MB (slow sync, heavy e-mail and exports). Photos stay JPEG; PNG only for
+       images that were PNG/transparent to begin with. */
+    function canvasOut(canvas, img) {
+        var src = (img && img.getAttribute('src')) || '';
+        if (/^data:image\/(jpeg|jpg|webp)/i.test(src) || /\.(jpe?g|webp)(\?|$)/i.test(src)) {
+            var c2 = canvas;
+            try {
+                c2 = document.createElement('canvas');
+                c2.width = canvas.width; c2.height = canvas.height;
+                var x2 = c2.getContext('2d');
+                x2.fillStyle = '#ffffff'; x2.fillRect(0, 0, c2.width, c2.height);
+                x2.drawImage(canvas, 0, 0);
+            } catch (eJ) { c2 = canvas; }
+            return c2.toDataURL('image/jpeg', 0.88);
+        }
+        return canvas.toDataURL('image/png');
+    }
     function insertImageFile(file) {
         if (!file || !/^image\//.test(file.type || '')) return Promise.resolve(false);
         return new Promise(function (resolve) {
@@ -665,7 +683,10 @@
             left: parseFloat(el.style.left) || el.offsetLeft,
             top: parseFloat(el.style.top) || el.offsetTop
         };
-        try { ev.currentTarget && ev.currentTarget.setPointerCapture && ev.currentTarget.setPointerCapture(ev.pointerId); } catch (err) {}
+        /* Capture on the object itself, not on #editor: with the editor capturing, the click that
+           follows a simple tap landed on #editor, and the editor's click handler deselected the
+           photo straight away (the image toolbar never stayed open). */
+        try { if (el && el.setPointerCapture) el.setPointerCapture(ev.pointerId); } catch (err) {}
     }
     function startResize(el, ev) {
         drag = { el: el, resize: true, startX: ev.clientX, startW: el.offsetWidth };
@@ -1016,7 +1037,7 @@
             img.style.width = shown + 'px';
             img.style.height = 'auto';
         }
-        replaceImgSrc(img, c.toDataURL('image/png'));
+        replaceImgSrc(img, canvasOut(c, img));
     };
 
     var cropState = null;
@@ -1053,7 +1074,7 @@
         var shown = Math.min(img.offsetWidth || c.width, c.width);
         img.style.width = shown + 'px';
         img.style.height = 'auto';
-        replaceImgSrc(img, c.toDataURL('image/png'));
+        replaceImgSrc(img, canvasOut(c, img));
     }
     function onCropMove(ev) {
         if (!cropState || !cropState.drag) return;
