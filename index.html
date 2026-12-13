@@ -7942,6 +7942,19 @@
                     return;
                 }
                 event.preventDefault();
+                if (!html && text) {
+                    /* Plain text (e-mail, notes, WhatsApp...): each line becomes a paragraph, as in
+                       Word. Before, the line breaks were lost and everything joined in one line. */
+                    const esc = function (v) {
+                        return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                            .replace(/\t/g, '&emsp;').replace(/ {2}/g, ' &nbsp;');
+                    };
+                    const lines = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+                    insertClipboardHTML(lines.length < 2 ? esc(lines[0] || '') : lines.map(function (l) {
+                        return '<p class="abene-normal">' + (l ? esc(l) : '<br>') + '</p>';
+                    }).join(''));
+                    return;
+                }
                 insertClipboardHTML(html || text);
             });
             document.querySelectorAll('.image-handle').forEach(handle => handle.addEventListener('pointerdown', function(event) {
@@ -8615,6 +8628,31 @@
                 redoStack = [];
             }
         }
+
+        /* Enter at the end of a heading: Chrome creates a bare <div>; Word continues in Normal. */
+        editor.addEventListener('input', function (e) {
+            if (!e || e.inputType !== 'insertParagraph') return;
+            try {
+                const sel = window.getSelection();
+                let n = sel && sel.anchorNode;
+                if (!n) return;
+                if (n.nodeType === 3) n = n.parentElement;
+                const blk = n && n.closest ? n.closest('#editor > div') : null;
+                if (!blk || blk.className || blk.getAttribute('style') || blk.id) return;
+                const prev = blk.previousElementSibling;
+                if (!prev || !/^H[1-6]$/.test(prev.tagName)) return;
+                const p = document.createElement('p');
+                p.className = 'abene-normal';
+                while (blk.firstChild) p.appendChild(blk.firstChild);
+                if (!p.firstChild) p.innerHTML = '<br>';
+                blk.replaceWith(p);
+                const r = document.createRange();
+                r.setStart(p, 0);
+                r.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(r);
+            } catch (eHead) {}
+        });
 
         function undo() {
             if (undoStack.length > 1) {
@@ -11627,13 +11665,9 @@ table { border-collapse: collapse; }
                 return;
             }
             if (node.tagName === 'UL' || node.tagName === 'OL') {
-                Array.from(node.children).forEach((li, i) => {
-                    const prefix = node.tagName === 'OL' ? (i + 1) + '. ' : '• ';
-                    children.push(new Paragraph({
-                        children: [new TextRun({ text: prefix, font: 'Calibri' })].concat(docxRuns(li, TextRun, ImageRun)),
-                        spacing: { after: 80 }
-                    }));
-                });
+                /* Real Word lists (numbering.xml): numbers / bullets, nesting levels and restart per
+                   list, instead of "1. " typed as text with sub-items glued to their parent. */
+                docxEmitList(node, 0, children, api);
                 return;
             }
             if (node.tagName === 'IMG') {
@@ -11676,7 +11710,132 @@ table { border-collapse: collapse; }
                 spacing: { after: heading ? 120 : 160 }
             };
             if (heading) para.heading = heading;
+            docxApplyParaProps(node, para);
             children.push(new Paragraph(para));
+        }
+
+        /* Paragraph settings (Paragraph dialog, ruler, line spacing) carried into Word:
+           indents, first line / hanging, space before / after, line spacing, keep with next,
+           keep lines together. Before this only the alignment reached the .docx. */
+        function docxPxToTwip(px) {
+            const dpi = (window.PageGeometry && window.PageGeometry.dpi) || 96;
+            return Math.round((Number(px) || 0) * 1440 / dpi);
+        }
+        function docxApplyParaProps(node, para) {
+            if (!node || node.nodeType !== 1) return para;
+            let cs = null;
+            try { cs = getComputedStyle(node); } catch (eCs) {}
+            const px = function (v) { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+            const st = node.style || {};
+            const ml = px(st.marginLeft || (cs && cs.marginLeft));
+            const mr = px(st.marginRight || (cs && cs.marginRight));
+            const ti = px(st.textIndent || (cs && cs.textIndent));
+            const indent = {};
+            if (ml > 0.5) indent.left = docxPxToTwip(ml);
+            if (mr > 0.5) indent.right = docxPxToTwip(mr);
+            if (ti > 0.5) indent.firstLine = docxPxToTwip(ti);
+            else if (ti < -0.5) indent.hanging = docxPxToTwip(-ti);
+            if (Object.keys(indent).length) para.indent = indent;
+            const spacing = Object.assign({}, para.spacing || {});
+            if (cs) {
+                const mt = px(cs.marginTop), mb = px(cs.marginBottom);
+                if (st.marginTop || mt > 0.5) spacing.before = docxPxToTwip(mt);
+                if (st.marginBottom || cs.marginBottom) spacing.after = docxPxToTwip(mb);
+            }
+            docxLineSpacing(node, spacing, cs);
+            if (Object.keys(spacing).length) para.spacing = spacing;
+            if (node.classList) {
+                if (node.classList.contains('abene-keep-next')) para.keepNext = true;
+                if (node.classList.contains('abene-keep-together')) para.keepLines = true;
+            }
+            return para;
+        }
+
+        /* Line spacing. CSS line-height is a multiple of the font SIZE, Word's "multiple" is a
+           multiple of the font's natural line (Calibri: 1.22 x size). Copying the number gave
+           Word lines ~20 % taller than the screen and PDF, so a full page on screen became 2 pages
+           in Word. The Word value is now worked out from the line height really shown. */
+        const DOCX_FONT_LINE = {
+            'calibri': 1.2207, 'calibri light': 1.2207, 'carlito': 1.2207, 'arial': 1.149, 'helvetica': 1.149,
+            'liberation sans': 1.149, 'times new roman': 1.149, 'times': 1.149, 'liberation serif': 1.149,
+            'cambria': 1.172, 'georgia': 1.136, 'verdana': 1.215, 'tahoma': 1.207, 'segoe ui': 1.33,
+            'aptos': 1.2, 'garamond': 1.12, 'trebuchet ms': 1.161, 'courier new': 1.133, 'century gothic': 1.225
+        };
+        function docxLineSpacing(node, spacing, cs) {
+            const st = node.style || {};
+            const lh = String(st.lineHeight || '').trim();
+            const rule = node.getAttribute ? (node.getAttribute('data-abene-line-rule') || '') : '';
+            if (lh && /(pt|px)$/.test(lh)) {
+                spacing.line = /pt$/.test(lh) ? Math.round(parseFloat(lh) * 20) : docxPxToTwip(parseFloat(lh));
+                spacing.lineRule = rule === 'atleast' ? 'atLeast' : 'exact';
+                return spacing;
+            }
+            if (!cs) return spacing;
+            const lhPx = parseFloat(cs.lineHeight);
+            const fsPx = parseFloat(cs.fontSize);
+            if (!isFinite(lhPx) || !isFinite(fsPx) || fsPx <= 0) return spacing;
+            const fam = String(cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
+            const factor = DOCX_FONT_LINE[fam] || 1.2;
+            spacing.line = Math.max(120, Math.round(240 * lhPx / (fsPx * factor)));
+            spacing.lineRule = 'auto';
+            return spacing;
+        }
+
+        const DOCX_LIST_FORMATS = {
+            'decimal': ['decimal', '%L.'], 'lower-alpha': ['lowerLetter', '%L)'], 'lower-latin': ['lowerLetter', '%L)'],
+            'upper-alpha': ['upperLetter', '%L.'], 'upper-latin': ['upperLetter', '%L.'],
+            'lower-roman': ['lowerRoman', '%L.'], 'upper-roman': ['upperRoman', '%L.'],
+            'disc': ['bullet', '\u2022'], 'circle': ['bullet', '\u25E6'], 'square': ['bullet', '\u25AA']
+        };
+        function docxListNumbering() {
+            const conf = [];
+            Object.keys(DOCX_LIST_FORMATS).forEach(function (k) {
+                const f = DOCX_LIST_FORMATS[k];
+                const levels = [];
+                for (let l = 0; l < 9; l++) {
+                    levels.push({
+                        level: l,
+                        format: f[0],
+                        text: f[0] === 'bullet' ? f[1] : f[1].replace('L', String(l + 1)),
+                        alignment: 'left',
+                        style: { paragraph: { indent: { left: 720 + 360 * l, hanging: 360 } } }
+                    });
+                }
+                conf.push({ reference: 'abene-list-' + k, levels: levels });
+            });
+            return { config: conf };
+        }
+        window.abeneDocxListNumbering = docxListNumbering;
+        let docxListInstance = 0;
+        function docxEmitList(list, level, children, api) {
+            const { Paragraph, TextRun, ImageRun } = api;
+            let type = '';
+            try { type = getComputedStyle(list).listStyleType || ''; } catch (eLt) {}
+            if (!DOCX_LIST_FORMATS[type]) type = list.tagName === 'OL' ? 'decimal' : (['disc', 'circle', 'square'][Math.min(level, 2)]);
+            const instance = ++docxListInstance;
+            Array.from(list.children).forEach(function (li) {
+                if (li.tagName === 'UL' || li.tagName === 'OL') { docxEmitList(li, level + 1, children, api); return; }
+                if (li.tagName !== 'LI') { docxPushBlock(li, children, api); return; }
+                const nested = Array.from(li.children).filter(function (c) { return c.tagName === 'UL' || c.tagName === 'OL'; });
+                const marks = nested.map(function (n) {
+                    const m = document.createComment('abene-list');
+                    n.parentNode.replaceChild(m, n);
+                    return m;
+                });
+                let runs;
+                try { runs = docxRuns(li, TextRun, ImageRun); }
+                finally { marks.forEach(function (m, i) { m.parentNode.replaceChild(nested[i], m); }); }
+                const para = {
+                    children: runs.length ? runs : [new TextRun({ text: '' })],
+                    numbering: { reference: 'abene-list-' + type, level: Math.min(level, 8), instance: instance },
+                    spacing: { after: 80 }
+                };
+                try { docxLineSpacing(li, para.spacing, getComputedStyle(li)); } catch (eLs) {}
+                const al = docxAlign(li, api.AlignmentType);
+                if (al) para.alignment = al;
+                children.push(new Paragraph(para));
+                nested.forEach(function (n) { docxEmitList(n, level + 1, children, api); });
+            });
         }
 
         /* Constrói o blob DOCX (reutilizado por exportar e Abrir no Google Docs). */
@@ -11797,6 +11956,7 @@ table { border-collapse: collapse; }
                 }
                 const doc = new Document({
                     footnotes: window._abeneDocxFootnotes || undefined,
+                    numbering: docxListNumbering(),
                     sections: [{
                         properties: {
                             page: {
@@ -11820,7 +11980,7 @@ table { border-collapse: collapse; }
                 });
                 blob = await Packer.toBlob(doc);
             } catch (err) {
-                const doc = new Document({ sections: [{ children: children }] });
+                const doc = new Document({ numbering: docxListNumbering(), sections: [{ children: children }] });
                 blob = await Packer.toBlob(doc);
             }
             return await abeneDocxFinalize(blob);
@@ -13045,8 +13205,42 @@ table { border-collapse: collapse; }
             if (window.abeneDispatchShortcut && window.abeneDispatchShortcut(e)) return;
             if (e.shiftKey && e.key.toLowerCase() === '7') { e.preventDefault(); execCmd('insertOrderedList'); return; }
             if (e.shiftKey && e.key.toLowerCase() === '8') { e.preventDefault(); execCmd('insertUnorderedList'); return; }
-            if (e.key === ']' ) { e.preventDefault(); changeFontSize(Math.min(72, Number(document.getElementById('fontSize').value) + 1)); return; }
-            if (e.key === '[' ) { e.preventDefault(); changeFontSize(Math.max(8, Number(document.getElementById('fontSize').value) - 1)); }
+            /* Font size from the selected text itself (the box in the ribbon could lag behind, so
+               a second Ctrl+] stayed at the same size). Ctrl+] / Ctrl+[ = ±1 pt;
+               Ctrl+Shift+> / Ctrl+Shift+< = next / previous size of the list, as in Word. */
+            const selPt = function () {
+                try {
+                    const r = window.getSelection().getRangeAt(0);
+                    let n = r.startContainer;
+                    if (!r.collapsed) {
+                        /* first non-empty text actually inside the selection */
+                        const rootN = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer;
+                        const w = document.createTreeWalker(rootN, NodeFilter.SHOW_TEXT);
+                        let tn;
+                        while ((tn = w.nextNode())) {
+                            if (tn.nodeValue.trim() && r.intersectsNode(tn) &&
+                                !(tn === r.startContainer && r.startOffset >= tn.nodeValue.length)) { n = tn; break; }
+                        }
+                    } else if (n.nodeType === 1 && n.childNodes[r.startOffset]) n = n.childNodes[r.startOffset];
+                    const el = n.nodeType === 3 ? n.parentElement : n;
+                    return Math.round(parseFloat(getComputedStyle(el).fontSize) * 0.75 * 2) / 2;
+                } catch (eSz) { return Number(document.getElementById('fontSize').value) || 11; }
+            };
+            const syncSizeBox = function () {
+                const box = document.getElementById('fontSize');
+                if (box) box.value = String(selPt());
+            };
+            if (e.key === ']') { e.preventDefault(); changeFontSize(Math.min(1638, selPt() + 1)); syncSizeBox(); return; }
+            if (e.key === '[') { e.preventDefault(); changeFontSize(Math.max(1, selPt() - 1)); syncSizeBox(); return; }
+            if (e.shiftKey && (e.key === '>' || e.key === '<' || e.code === 'Period' || e.code === 'Comma' || e.code === 'IntlBackslash')) {
+                e.preventDefault();
+                const up = e.key === '>' || (e.key !== '<' && e.code === 'Period');
+                const box = document.getElementById('fontSize');
+                if (box) box.value = String(selPt());
+                stepFontSize(up ? 1 : -1);
+                syncSizeBox();
+                return;
+            }
         });
 
         // ========== MODAL FUNCTIONS ==========
@@ -13565,7 +13759,7 @@ table { border-collapse: collapse; }
             }
         }, 12000);
     </script>
-    <script src="libs/abene-word-home.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-word-home.js?v=20261213-para-1"></script>
     <script src="libs/abene-pagination-engine.js?v=20260915-layout-1"></script>
     <script src="libs/abene-sections.js?v=20260915-hfdist-1"></script>
     <script src="libs/abene-toolbar.js?v=20261211-word-2"></script>
@@ -13575,8 +13769,8 @@ table { border-collapse: collapse; }
     <script src="libs/abene-modals.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-tables.js?v=20260915-sort-1"></script>
     <script src="libs/abene-document.js?v=20260915-vers-1"></script>
-    <script src="libs/abene-history.js?v=20260915-outline-1"></script>
-    <script src="libs/abene-export.js?v=20261211-word-5"></script>
+    <script src="libs/abene-history.js?v=20261213-para-1"></script>
+    <script src="libs/abene-export.js?v=20261213-para-1"></script>
     <script src="libs/abene-modelo.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-comercial.js?v=20261212-client-1"></script>
     <script src="libs/abene-contabilidade.js?v=20261210-fusion-1"></script>
