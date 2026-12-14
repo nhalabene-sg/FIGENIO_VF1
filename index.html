@@ -7344,6 +7344,34 @@
 
 
     <div id="ribbonFlyout" class="ribbon-flyout"></div>
+    <script>
+    /* Ribbon menus (Data, Linha, Símbolo, WordArt, Letra capitular, Secção, Selecionar...) opened at
+       the button's left edge and could run past the right edge of the window. Keep them inside. */
+    (function () {
+        var fly = document.getElementById('ribbonFlyout');
+        if (!fly || !window.MutationObserver) return;
+        var pending = false;
+        function clamp() {
+            pending = false;
+            if (!fly.classList.contains('visible')) return;
+            var r = fly.getBoundingClientRect();
+            var vw = window.innerWidth, vh = window.innerHeight;
+            if (r.width && r.right > vw - 6) {
+                fly.style.left = Math.max(6, vw - r.width - 6) + 'px';
+            }
+            r = fly.getBoundingClientRect();
+            if (r.height && r.bottom > vh - 6 && r.top < vh - 120) {
+                fly.style.maxHeight = Math.max(120, vh - r.top - 6) + 'px';
+                fly.style.overflowY = 'auto';
+            }
+        }
+        new MutationObserver(function () {
+            if (pending) return;
+            pending = true;
+            requestAnimationFrame(clamp);
+        }).observe(fly, { attributes: true, attributeFilter: ['class', 'style'], childList: true });
+    })();
+    </script>
     <div id="miniToolbar" class="mini-toolbar">
         <button class="ribbon-btn-sm" onclick="execCmd('bold')" data-i18n-title="bold" title="Negrito"><b>G</b></button>
         <button class="ribbon-btn-sm" onclick="execCmd('italic')" data-i18n-title="italic" title="Itálico"><i>I</i></button>
