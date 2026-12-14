@@ -594,3 +594,11 @@ Corrigé :
 - Pages : une page pleine à l'écran donnait 2 pages dans Word (interligne de Word plus grand). L'interligne Word est maintenant calculé pour avoir les mêmes lignes par page qu'à l'écran et dans le PDF. Dans Word, le chiffre affiché peut donc différer (ex. « Multiple 1,23 » pour un 1,5 choisi dans l'application) mais la mise en page est identique.
 
 Pages automatiques : aucune page n'est créée sans raison — document vide = 1 page, la page 2 n'apparaît que quand le texte déborde ou avec Ctrl+Entrée, et elle disparaît dès qu'elle est vidée ; PDF et Word d'un rapport court = 1 page. Côté Google Sheets, le script ne crée que ses onglets fixes une seule fois s'ils manquent ; aucun Google Docs n'est créé sans clic sur G+.
+
+## 14/12/2026 — Vérification générale
+
+Toute la batterie de tests relancée (ordinateur et téléphone) : rapport → devis → reçu, numérotation, changement de client, brouillons, reçu définitif verrouillé, export comptable, PDF long (140 lignes sur 4 pages, aucune perdue — vérifié par OCR), mode hors ligne, mise en page Word complète, images, paragraphes et raccourcis (pt et fr), pages automatiques, 170 boutons du ruban. Tout passe, aucune erreur JavaScript.
+
+Trouvé et corrigé :
+- La dernière publication GitHub Pages avait échoué côté GitHub (« Deployment failed, try again later ») : le site en ligne était resté sur la version précédente. Publication relancée.
+- Sur ordinateur, certains menus du ruban (Data, Linha, Símbolo, WordArt, Letra capitular, Secção, Selecionar) pouvaient dépasser le bord droit de la fenêtre : ils restent maintenant à l'intérieur.
