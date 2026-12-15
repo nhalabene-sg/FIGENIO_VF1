@@ -602,3 +602,34 @@ Toute la batterie de tests relancée (ordinateur et téléphone) : rapport → d
 Trouvé et corrigé :
 - La dernière publication GitHub Pages avait échoué côté GitHub (« Deployment failed, try again later ») : le site en ligne était resté sur la version précédente. Publication relancée.
 - Sur ordinateur, certains menus du ruban (Data, Linha, Símbolo, WordArt, Letra capitular, Secção, Selecionar) pouvaient dépasser le bord droit de la fenêtre : ils restent maintenant à l'intérieur.
+
+## 15/12/2026 — Organisation des documents (Drive + feuille)
+
+Analyse du vrai Drive : 3 dossiers principaux (le nom changeait avec le nom de l'entreprise), une même affaire répartie dans 3 dossiers, le reçu classé dans « 04_Completos » avec le numéro du devis, noms de fichiers techniques coupés (« .pd »), 96 copies identiques dans la corbeille (chaque synchronisation recréait tous les fichiers), ~15 dossiers vides par chantier, aucune liste des devis/reçus dans la feuille, IBAN abîmé (« 5.16560505e+22 »).
+
+Nouvelle organisation (script emaildrive v3.0) :
+```
+<Empresa>_Arquivo/
+  00_LEIA-ME.txt        explication simple
+  00_Indice.csv         liste de tous les documents (Excel)
+  Clientes/
+    <Cliente>/
+      <Obra>/
+        1. Relatórios/  2. Orçamentos/  3. Recibos/  4. Outros/
+           ORC-2026-0005 — Cliente — 12-12-2026.pdf
+           REC-2026-0001 — Cliente — 12-12-2026.pdf  (… (versão 2).pdf si corrigé)
+  Google_Docs/
+  _Sistema/             interne (Documentos/ = copies modifiables)
+```
+- Dossier principal fixé une fois pour toutes (ne change plus avec le nom de l'entreprise).
+- Dossiers créés seulement quand un PDF y est rangé ; plus d'années / « Em_curso » / « Concluidos ».
+- Fichiers mis à jour au lieu d'être recréés : plus de corbeille pleine, liens Drive stables.
+- Feuille : nouvel onglet REGISTO_DOCUMENTOS (Número, Tipo, Data, Cliente, NIF, Obra, Valor, Versão, PDF) ; CONFIG en texte (IBAN intact).
+- Menu de la feuille « 6. Arrumar o Arquivo no Drive » : range l'existant (déplace et renomme, ne supprime aucun fichier ; seuls les dossiers devenus vides vont à la corbeille).
+
+Application :
+- Le PDF du reçu porte le numéro du reçu (REC-…), plus celui du devis.
+- Le reçu est rangé dans l'obra du devis qu'il paie (avant : un dossier nommé d'après « Referente a »).
+- Confirmer le reçu après le devis met à jour la même fiche de l'Arquivo (avant : 2 fiches pour le même document).
+
+Testé avec un Drive/Sheets simulé reproduisant l'état réel (migration, synchronisations, PDF, originaux, PULL, ATUALIZAR) et dans l'application (devis + reçu définitifs).

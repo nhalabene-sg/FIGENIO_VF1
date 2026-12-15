@@ -18,14 +18,20 @@
  * ║  Pas de clé API. Un jeton unique est généré par initialiserSysteme.          ║
  * ╚══════════════════════════════════════════════════════════════════════════════╝
  *
- * Drive :
- *   Genius_Raros_Arquivo/{Cliente}/{Pasta}/{Tipo}/{Ano}/{Em_curso|Concluidos}/
+ * Drive (v3 — simples):
+ *   {Empresa}_Arquivo/
+ *     00_LEIA-ME.txt · 00_Indice.csv
+ *     Clientes/{Cliente}/{Obra}/1. Relatórios | 2. Orçamentos | 3. Recibos | 4. Outros
+ *         → os PDF finais, com nomes claros: « ORC-2026-0005 — Cliente — 12-12-2026.pdf »
+ *     _Sistema/   (uso interno da aplicação — não mexer)
+ *       Documentos/  cópias editáveis (.html) dos documentos do Arquivo
+ * Folha: separador REGISTO_DOCUMENTOS = uma linha por orçamento / recibo / relatório final.
  */
 var CFG = {
   TOKEN: '',
   APP: 'Genius Raros',
   BRAND: 'Genius Raros',
-  VERSION: '2.9',
+  VERSION: '3.0',
   SCRIPT: 'emaildrive',
   // Votre e-mail (prestataire) : le Drive Arquivo + la Sheet du client
   // vous sont partagés. Laissez vide si le client refuse le partage.
@@ -39,6 +45,17 @@ var TOKEN_PROP = 'SYNC_TOKEN';
 var SHEET_LANGUAGE_PROP = 'SHEET_LANGUAGE';
 var LEGACY_TOKEN = 'abene-genius-raros-2026';
 var ROOT_NAME = 'Genius_Raros_Arquivo';
+var ROOT_ID_PROP = 'ARQUIVO_ROOT_ID';
+var CLIENTES_FOLDER = 'Clientes';
+var DOCS_FOLDER = 'Documentos';
+var NO_CLIENT = 'Sem cliente';
+var NO_OBRA = 'Sem obra';
+var TYPE_FOLDERS = {
+  relatorio: '1. Relatórios',
+  orcamento: '2. Orçamentos',
+  recibo: '3. Recibos',
+  outros: '4. Outros'
+};
 var FOLDER_NAME = ROOT_NAME;
 var MAX_CELL = 45000;
 var folderCache_ = {};
@@ -103,6 +120,7 @@ var SHEET_NAMES_ = {
   COLLAB_PRESENCE: ['PRESENÇA_COLABORAÇÃO', 'PRÉSENCE_COLLABORATION', 'COLLAB_PRESENCE', 'PRESENCIA_COLABORACIÓN'],
   COLLAB_SHARES: ['PARTILHAS_COLABORAÇÃO', 'PARTAGES_COLLABORATION', 'COLLAB_SHARES', 'RECURSOS_COLABORACIÓN'],
   COLLAB_VERSIONS: ['VERSÕES_COLABORAÇÃO', 'VERSIONS_COLLABORATION', 'COLLAB_VERSIONS', 'VERSIONES_COLABORACIÓN'],
+  REGISTO: ['REGISTO_DOCUMENTOS', 'REGISTRE_DOCUMENTS', 'DOCUMENT_REGISTER', 'REGISTRO_DOCUMENTOS'],
   PAINEL: ['PAINEL', 'TABLEAU_DE_BORD', 'DASHBOARD', 'PANEL']
 };
 
@@ -293,9 +311,12 @@ function init_() {
   ensure_(ss, 'COLLAB_PRESENCE', ['Key', 'Author', 'Email', 'Color', 'DocId', 'Caret', 'At']);
   ensure_(ss, 'COLLAB_SHARES', ['Email', 'Role', 'At']);
   ensure_(ss, 'COLLAB_VERSIONS', ['Id', 'Name', 'Author', 'UpdatedAt', 'DriveFileId', 'Size']);
+  ensure_(ss, 'REGISTO', REGISTO_HEADERS_);
   ensurePainel_(ss);
   hideDefaultSheet_(ss);
 }
+
+var REGISTO_HEADERS_ = ['Número', 'Tipo', 'Data', 'Cliente', 'NIF', 'Obra', 'Valor', 'Versão', 'PDF', 'Atualizado'];
 
 function hideDefaultSheet_(ss) {
   var names = ['Feuille 1', 'Sheet1', 'Folha1', 'Hoja 1'];
@@ -348,6 +369,7 @@ function onOpen() {
     .addItem('3. Partilhar Drive com o prestador', 'menuPartilharPrestataire')
     .addItem('4. Enviar e-mail de teste (Gmail desta conta)', 'menuEmailTeste')
     .addItem('5. Atualizar dados da folha', 'menuAtualizar')
+    .addItem('6. Arrumar o Arquivo no Drive (nova organização)', 'menuReorganizar')
     .addSeparator()
     .addItem('Ajuda instalação (emaildrive)', 'menuAide')
     .addToUi();
@@ -531,7 +553,7 @@ function atualizarDaFolha_(silent) {
     nom = String(metier.clients[i].nom || metier.clients[i].nome || metier.clients[i].client || '').trim();
     if (nom) catalog.push({ kind: 'client', label: nom, client: '' });
   }
-  if (catalog.length) saveFolders_(catalog, []);
+  if (catalog.length) saveFolders_(catalog, [], true);
   var excel = mergeMetierIntoWorkbook_(metier) || readExcel_();
   folders = readFolders_();
   log_('ATUALIZAR', true, 'folha');
@@ -1154,10 +1176,16 @@ function saveFinalPdf_(data) {
     concluded: data.concluded !== false
   };
   var rev = Math.max(1, Math.min(9999, Number(data.rev) || 1));
-  var folder = folderAt_(arquivoParts_(item));
-  var filename = archiveBaseName_(item) + '_' + etape + '_v' + rev + '.pdf';
+  var number = String(data.etapeNumber || data.number || '').trim();
+  var docDate = String(data.documentDate || data.createdAt || now_());
+  var folder = typeFolder_(item.client, item.pasta, etape);
+  var filename = pdfFileName_(etape, number, item.client, docDate, rev);
   var blob = Utilities.newBlob(bytes, 'application/pdf', filename);
-  var file = writeBlobIn_(folder, filename, blob);
+  var file = putPdf_(folder, filename, blob);
+  registerDocument_({
+    number: number, etape: etape, date: docDate, client: item.client, nif: data.nif,
+    pasta: item.pasta, total: data.total, rev: rev, url: file.getUrl(), ownerId: item.id
+  });
   log_('SAVE_FINAL_PDF', true, filename + ' ' + file.getId());
   return { ok: true, id: file.getId(), url: file.getUrl(), name: filename, bytes: bytes.length, at: now_() };
 }
@@ -1187,10 +1215,11 @@ function saveOriginalFile_(data) {
     client: String(data.client || ''), pasta: String(data.pasta || ''), type: String(data.type || 'documento'),
     archivedAt: String(data.createdAt || now_()), concluded: data.concluded === true
   };
-  var folder = folderAt_(arquivoParts_(item).concat(['Originais']));
-  var filename = archiveBaseName_(item) + '_original_' + originalName;
+  var folder = typeFolder_(item.client, item.pasta, item.type);
+  var ext = (originalName.match(/\.[a-z0-9]+$/i) || [''])[0];
+  var filename = safeFileName_(originalName.slice(0, originalName.length - ext.length) + ' (original)', ext);
   var blob = Utilities.newBlob(bytes, mime, filename);
-  var file = writeBlobIn_(folder, filename, blob);
+  var file = putPdf_(folder, filename, blob);
   log_('SAVE_ORIGINAL_FILE', true, filename + ' ' + file.getId());
   return { ok: true, id: file.getId(), url: file.getUrl(), name: filename, bytes: bytes.length, at: now_() };
 }
@@ -1242,14 +1271,29 @@ function brandRootName_() {
   return name.slice(0, 40) + '_Arquivo';
 }
 
+/* The Arquivo root is fixed once (its Drive id is kept in the script properties).
+ * Before v3 the folder name was rebuilt from the company name, so renaming the company
+ * ("Genius Raros" -> "Genius Raros, Lda") silently started a new, empty Arquivo. */
 function rootArquivo_() {
-  var rootName = brandRootName_();
-  var cacheKey = '__root::' + rootName;
-  if (folderCache_[cacheKey]) return folderCache_[cacheKey];
-  var parent = parentOfSheet_();
-  var it = parent.getFoldersByName(rootName);
-  var f = it.hasNext() ? it.next() : parent.createFolder(rootName);
-  folderCache_[cacheKey] = f;
+  if (folderCache_['__root']) return folderCache_['__root'];
+  var props = PropertiesService.getScriptProperties();
+  var f = null;
+  var ids = [props.getProperty(ROOT_ID_PROP), configValue_('driveFolderId')];
+  var i;
+  for (i = 0; i < ids.length && !f; i++) {
+    if (!ids[i]) continue;
+    try {
+      var cand = DriveApp.getFolderById(String(ids[i]));
+      if (cand && !cand.isTrashed()) f = cand;
+    } catch (e) {}
+  }
+  if (!f) {
+    var rootName = brandRootName_();
+    var parent = parentOfSheet_();
+    var it = parent.getFoldersByName(rootName);
+    f = it.hasNext() ? it.next() : parent.createFolder(rootName);
+  }
+  props.setProperty(ROOT_ID_PROP, f.getId());
   folderCache_['__root'] = f;
   return f;
 }
@@ -1278,33 +1322,67 @@ function sanitizeDrive_(name) {
   return s.slice(0, 80);
 }
 
-function typeFolderName_(type) {
-  var map = {
-    relatorio: '01_Relatorios',
-    orcamento: '02_Orcamentos',
-    recibo: '03_Recibos',
-    completo: '04_Completos',
-    documento: '05_Outros'
-  };
-  return map[String(type || '')] || '05_Outros';
+/* Folder of one kind of paper: relatorio | orcamento | recibo | outros */
+function typeKey_(type) {
+  type = String(type || '').toLowerCase();
+  if (type === 'relatorio' || type === 'orcamento' || type === 'recibo') return type;
+  return 'outros';
 }
 
-function trashFolderName_() {
-  return ['Lixo', 'Corbeille', 'Trash', 'Papelera'][sheetLanguageIndex_()] || 'Lixo';
+function clientName_(client) {
+  var c = sanitizeDrive_(client);
+  return c === '_' ? NO_CLIENT : c;
 }
 
-function arquivoParts_(it) {
-  var client = sanitizeDrive_(it.client);
-  var pasta = sanitizeDrive_(it.pasta);
-  if (client === '_') client = '00_Sem_cliente';
-  if (pasta === '_') pasta = '00_Sem_pasta';
-  var year = String(it.archivedAt || it.updatedAt || '').slice(0, 4);
-  if (!/^\d{4}$/.test(year)) year = String(new Date().getFullYear());
-  if (it.deletedAt && !it.concluded) {
-    return [trashFolderName_(), client, pasta, typeFolderName_(it.type), year];
+function obraName_(pasta) {
+  var p = sanitizeDrive_(pasta);
+  return p === '_' ? NO_OBRA : p;
+}
+
+function clientesFolder_() {
+  return childFolder_(rootArquivo_(), CLIENTES_FOLDER);
+}
+
+function clientFolder_(client) {
+  return childFolder_(clientesFolder_(), clientName_(client));
+}
+
+function obraFolder_(client, pasta) {
+  return childFolder_(clientFolder_(client), obraName_(pasta));
+}
+
+/* Created only when a PDF is filed there: no empty folders made in advance. */
+function typeFolder_(client, pasta, type) {
+  return childFolder_(obraFolder_(client, pasta), TYPE_FOLDERS[typeKey_(type)]);
+}
+
+function obraPath_(client, pasta) {
+  return [CLIENTES_FOLDER, clientName_(client), obraName_(pasta)].join('/');
+}
+
+function docsFolder_() {
+  return childFolder_(sistema_(), DOCS_FOLDER);
+}
+
+function datePt_(iso) {
+  var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) {
+    var d = new Date();
+    return Utilities.formatDate(d, Session.getScriptTimeZone() || 'Europe/Lisbon', 'dd-MM-yyyy');
   }
-  var status = it.concluded ? 'Concluidos' : 'Em_curso';
-  return [client, pasta, typeFolderName_(it.type), year, status];
+  return m[3] + '-' + m[2] + '-' + m[1];
+}
+
+var ETAPE_LABEL_ = { relatorio: 'Relatório', orcamento: 'Orçamento', recibo: 'Recibo', outros: 'Documento' };
+
+/* « ORC-2026-0005 — TESTE — 12-12-2026.pdf », « Relatório — TESTE — 12-12-2026 (versão 2).pdf » */
+function pdfFileName_(etape, number, client, date, rev) {
+  var first = sanitizeDrive_(number);
+  if (first === '_') first = ETAPE_LABEL_[typeKey_(etape)] || 'Documento';
+  var parts = [first.slice(0, 30), clientName_(client).slice(0, 40), datePt_(date)];
+  var base = parts.join(' — ');
+  if (Number(rev) > 1) base += ' (versão ' + Number(rev) + ')';
+  return base + '.pdf';
 }
 
 function folderAt_(parts) {
@@ -1314,16 +1392,43 @@ function folderAt_(parts) {
   return cur;
 }
 
+/* Same name in the same folder = the same file, updated in place.
+ * (v2 sent the old copy to the bin and created a new one at every sync: the bin filled up
+ * with identical copies and Drive links changed each time.) */
 function writeFileIn_(folder, name, content, mime) {
   name = sanitizeDrive_(name);
   var it = folder.getFilesByName(name);
-  var blob = Utilities.newBlob(String(content || ''), mime || 'text/plain', name);
-  while (it.hasNext()) it.next().setTrashed(true);
-  return folder.createFile(blob).getId();
+  var keep = null, f;
+  while (it.hasNext()) {
+    f = it.next();
+    if (!keep && f.getMimeType() === (mime || 'text/plain')) keep = f;
+    else f.setTrashed(true);
+  }
+  if (keep) {
+    keep.setContent(String(content || ''));
+    return keep.getId();
+  }
+  return folder.createFile(Utilities.newBlob(String(content || ''), mime || 'text/plain', name)).getId();
 }
 
 function writeBlobIn_(folder, name, blob) {
   name = sanitizeDrive_(name);
+  var it = folder.getFilesByName(name);
+  while (it.hasNext()) it.next().setTrashed(true);
+  blob.setName(name);
+  return folder.createFile(blob);
+}
+
+/* Keep the extension when a long name is shortened (v2 produced « ….pd » files). */
+function safeFileName_(name, ext) {
+  ext = String(ext || '');
+  var base = String(name || 'documento');
+  if (ext && base.toLowerCase().slice(-ext.length) === ext.toLowerCase()) base = base.slice(0, -ext.length);
+  base = sanitizeDrive_(base).slice(0, 120 - ext.length);
+  return base + ext;
+}
+
+function putPdf_(folder, name, blob) {
   var it = folder.getFilesByName(name);
   while (it.hasNext()) it.next().setTrashed(true);
   blob.setName(name);
@@ -1459,6 +1564,8 @@ function saveConfig_(company) {
   var skip = { apiKey: 1, sheetsApiKey: 1, appsScriptUrl: 1, googleSheetsUrl: 1, syncToken: 1 };
   var keys = Object.keys(company || {});
   var i, k, v;
+  /* Values stay text: Sheets turned a numeric IBAN into « 5.16560505e+22 ». */
+  try { sh.getRange(1, 2, Math.max(2, sh.getMaxRows()), 1).setNumberFormat('@'); } catch (eFmt) {}
   for (i = 0; i < keys.length; i++) {
     k = keys[i];
     if (skip[k]) continue;
@@ -1521,29 +1628,26 @@ function fileNameFor_(it) {
 function saveArquivo_(list) {
   var sh = getSheetByKey_('ARQUIVO');
   if (!Array.isArray(list) || !sh) return;
+  padHeaders_(sh, ARQUIVO_HEADERS_);
   var prev = {};
   var last = sh.getLastRow();
-  var i, it, html, fileId, folder, parts, path, old, vals;
+  var i, it, html, fileId, path, old, vals, docs = null;
   if (last >= 2) {
     vals = sh.getRange(2, 1, last - 1, Math.max(14, sh.getLastColumn())).getValues();
     for (i = 0; i < vals.length; i++) {
-      prev[String(vals[i][0])] = { fileId: String(vals[i][7] || ''), path: String(vals[i][10] || '') };
+      prev[String(vals[i][0])] = { fileId: String(vals[i][7] || '') };
     }
   }
   for (i = 0; i < list.length; i++) {
     it = list[i] || {};
     if (!it.id) continue;
     html = String(it.html || it.content || '');
-    parts = arquivoParts_(it);
-    folder = folderAt_(parts);
-    path = parts.join('/');
+    path = obraPath_(it.client, it.pasta);
     old = prev[String(it.id)] || {};
-    fileId = '';
+    fileId = old.fileId || '';
     if (html) {
-      if (old.fileId && old.path && old.path !== path) trashId_(old.fileId);
-      fileId = writeFileIn_(folder, fileNameFor_(it), html, 'text/html');
-    } else {
-      fileId = old.fileId || '';
+      if (!docs) docs = docsFolder_();
+      fileId = saveEditableCopy_(docs, it, html, old.fileId);
     }
     upsertRow_(sh, 1, it.id, [
       String(it.id || ''),
@@ -1555,38 +1659,76 @@ function saveArquivo_(list) {
       String(it.updatedAt || it.archivedAt || now_()),
       fileId,
       html.length,
-      folder.getId(),
+      '',
       path,
       (!it.concluded && it.deletedAt) ? String(it.deletedAt) : '',
       it.protected ? '1' : '0',
-      it.protected ? String(it.protectedAt || it.updatedAt || now_()) : ''
+      it.protected ? String(it.protectedAt || it.updatedAt || now_()) : '',
+      String(it.number || ''),
+      String(it.total || ''),
+      String(it.documentDate || ''),
+      String(it.nif || '')
     ]);
   }
 }
 
-function typeSkeleton_() {
-  return ['01_Relatorios', '02_Orcamentos', '03_Recibos', '04_Completos', '05_Outros'];
-}
+var ARQUIVO_HEADERS_ = ['Id', 'Name', 'Type', 'Client', 'Pasta', 'Concluded', 'UpdatedAt', 'DriveFileId', 'Size', 'DriveFolderId', 'DrivePath', 'DeletedAt', 'Protected', 'ProtectedAt', 'Number', 'Total', 'DocumentDate', 'Nif'];
 
-function ensurePastaOrg_(client, pasta) {
-  var c = sanitizeDrive_(client);
-  var p = sanitizeDrive_(pasta);
-  if (c === '_') c = '00_Sem_cliente';
-  if (p === '_') p = '00_Sem_pasta';
-  var base = folderAt_([c, p]);
-  var types = typeSkeleton_();
-  var year = String(new Date().getFullYear());
-  var i, typeF, yearF;
-  for (i = 0; i < types.length; i++) {
-    typeF = childFolder_(base, types[i]);
-    yearF = childFolder_(typeF, year);
-    childFolder_(yearF, 'Em_curso');
-    childFolder_(yearF, 'Concluidos');
+/* One editable copy per Arquivo entry: _Sistema/Documentos/{id}.html, updated in place. */
+function saveEditableCopy_(docs, it, html, oldId) {
+  var name = String(it.id).replace(/[^a-zA-Z0-9_-]/g, '') + '.html';
+  var f = null;
+  if (oldId) {
+    try {
+      f = DriveApp.getFileById(oldId);
+      if (f.isTrashed()) f = null;
+    } catch (e) { f = null; }
   }
-  return base;
+  if (f) {
+    if (!fileHasParent_(f, docs)) {
+      try { f.moveTo(docs); } catch (eMv) {}
+    }
+    if (f.getName() !== name) f.setName(name);
+    f.setContent(html);
+    return f.getId();
+  }
+  return writeFileIn_(docs, name, html, 'text/html');
 }
 
-function saveFolders_(catalog, arquivo) {
+/* Folha REGISTO_DOCUMENTOS: one line per document number (latest version). */
+function registerDocument_(r) {
+  try {
+    var sh = getSheetByKey_('REGISTO');
+    if (!sh) sh = ensure_(ss_(), 'REGISTO', REGISTO_HEADERS_);
+    var key = String(r.number || '').trim() || (ETAPE_LABEL_[typeKey_(r.etape)] + ' ' + String(r.ownerId || '').slice(-8));
+    sh.getRange(1, 1, Math.max(2, sh.getMaxRows()), 1).setNumberFormat('@');
+    upsertRow_(sh, 1, key, [
+      key,
+      ETAPE_LABEL_[typeKey_(r.etape)] || '',
+      datePt_(r.date),
+      String(r.client || ''),
+      String(r.nif || ''),
+      String(r.pasta || ''),
+      String(r.total || ''),
+      Number(r.rev) || 1,
+      String(r.url || ''),
+      now_()
+    ]);
+  } catch (e) {
+    log_('REGISTO', false, String(e));
+  }
+}
+
+/* create = true only for « 5. Atualizar dados da folha » (clients / jobs the user typed in
+ * the sheet). A normal sync only records the folders that already exist: Drive folders are
+ * made when a PDF is filed, never empty in advance. */
+function findChild_(parent, name) {
+  if (!parent) return null;
+  var it = parent.getFoldersByName(sanitizeDrive_(name));
+  return it.hasNext() ? it.next() : null;
+}
+
+function saveFolders_(catalog, arquivo, create) {
   var merged = [];
   var seen = {};
   function add(kind, label, client) {
@@ -1618,56 +1760,286 @@ function saveFolders_(catalog, arquivo) {
   rows = [];
   for (i = 0; i < merged.length; i++) {
     f = merged[i];
+    /* Only the client folder and the job (obra) folder; the type folders inside are
+       created when the first PDF of that type is filed. */
     if (f.kind === 'client') {
-      folder = folderAt_([sanitizeDrive_(f.label) === '_' ? '00_Sem_cliente' : sanitizeDrive_(f.label)]);
-      path = folder.getName();
+      folder = create ? clientFolder_(f.label) : findChild_(findChild_(rootArquivo_(), CLIENTES_FOLDER), clientName_(f.label));
+      path = CLIENTES_FOLDER + '/' + clientName_(f.label);
     } else {
-      folder = ensurePastaOrg_(f.client, f.label);
-      path = sanitizeDrive_(f.client || '00_Sem_cliente') + '/' + folder.getName();
+      folder = create ? obraFolder_(f.client, f.label)
+        : findChild_(findChild_(findChild_(rootArquivo_(), CLIENTES_FOLDER), clientName_(f.client)), obraName_(f.label));
+      path = obraPath_(f.client, f.label);
     }
-    rows.push([path, folder.getId(), f.kind, f.label, f.client || '', folder.getUrl()]);
+    rows.push([path, folder ? folder.getId() : '', f.kind, f.label, f.client || '', folder ? folder.getUrl() : '']);
   }
   if (sh && rows.length) sh.getRange(2, 1, rows.length, 6).setValues(rows);
 }
 
+function readmeText_() {
+  var root = rootArquivo_().getName();
+  return 'COMO ESTÁ ORGANIZADO O ARQUIVO\r\n' +
+    '==============================\r\n\r\n' +
+    root + '/\r\n' +
+    '  Clientes/\r\n' +
+    '    Nome do cliente/\r\n' +
+    '      Nome da obra/\r\n' +
+    '        1. Relatórios/   relatórios de visita (PDF)\r\n' +
+    '        2. Orçamentos/   orçamentos (PDF)\r\n' +
+    '        3. Recibos/      recibos (PDF)\r\n' +
+    '        4. Outros/       outros documentos e ficheiros originais\r\n\r\n' +
+    'Nome de cada PDF:  NÚMERO — CLIENTE — DATA.pdf\r\n' +
+    '   exemplo:  ORC-2026-0005 — João Silva — 12-12-2026.pdf\r\n' +
+    '   se o documento for corrigido:  … (versão 2).pdf\r\n\r\n' +
+    'Lista de todos os documentos:\r\n' +
+    '   - na folha Google, separador ' + preferredSheetName_('REGISTO') + '\r\n' +
+    '   - aqui, no ficheiro 00_Indice.csv (abre no Excel)\r\n\r\n' +
+    'Google_Docs/  documentos abertos no Google Docs a partir da aplicação.\r\n' +
+    '_Sistema/  é usado pela aplicação (cópias editáveis, definições). Não mexer.\r\n';
+}
+
 function writeReadme_() {
   var root = rootArquivo_();
-  var name = '00_Leia-me.txt';
-  var it = root.getFilesByName(name);
-  if (it.hasNext()) return;
-  var folder = brandRootName_();
-  var brand = folder.replace(/_Arquivo$/, '');
-  var txt = brand + ' Arquivo — pastas no Google Drive\n\n' +
-    folder + '/\n' +
-    '  _Sistema/                 documento Word atual, Excel, empresa\n' +
-    '  {Cliente}/{Pasta}/\n' +
-    '    01_Relatorios | 02_Orcamentos | 03_Recibos | 04_Completos | 05_Outros\n' +
-    '      {Ano}/{Em_curso|Concluidos}/ficheiro.html\n\n' +
-    '  Lixo/                     rascunhos eliminados que ainda podem ser restaurados\n\n' +
-    'As pastas de cliente e de obra sao criadas mesmo vazias, para manter a organizacao.\n';
-  root.createFile(Utilities.newBlob(txt, 'text/plain', name));
+  var it = root.getFilesByName('00_Leia-me.txt');
+  while (it.hasNext()) {
+    var old = it.next();
+    old.setName('00_LEIA-ME.txt');
+  }
+  writeFileIn_(root, '00_LEIA-ME.txt', readmeText_(), 'text/plain');
 }
 
 function writeIndexCsv_(list) {
-  var lines = ['Nome;Tipo;Cliente;Pasta;Ano;Estado;Caminho'];
-  var i, it, parts;
+  var lines = ['Número;Tipo;Cliente;Obra;Data;Estado;Pasta no Drive'];
+  var labels = { relatorio: 'Relatório', orcamento: 'Orçamento', recibo: 'Recibo', completo: 'Relatório + orçamento + recibo', documento: 'Documento' };
+  var i, it;
+  function cell(v) { return String(v == null ? '' : v).replace(/[;\r\n]+/g, ' '); }
   if (Array.isArray(list)) {
     for (i = 0; i < list.length; i++) {
       it = list[i] || {};
       if (it.deletedAt) continue;
-      parts = arquivoParts_(it);
       lines.push([
-        String(it.name || '').replace(/;/g, ','),
-        String(it.type || ''),
-        String(it.client || ''),
-        String(it.pasta || ''),
-        parts[3] || '',
-        it.concluded ? 'Concluido' : 'Em_curso',
-        parts.join('/')
+        cell(it.number || it.name),
+        cell(labels[it.type] || it.type),
+        cell(it.client || NO_CLIENT),
+        cell(it.pasta || NO_OBRA),
+        cell(datePt_(it.documentDate || it.archivedAt || it.updatedAt)),
+        it.concluded ? 'Definitivo' : 'Rascunho',
+        cell(obraPath_(it.client, it.pasta))
       ].join(';'));
     }
   }
   writeFileIn_(rootArquivo_(), '00_Indice.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv');
+}
+
+/* ───────────── Arrumar o Arquivo (v2 → v3) ─────────────
+ * Menu « 6. Arrumar o Arquivo no Drive ». Moves, renames and sorts what is already in Drive
+ * into the simple layout. Files are never deleted: only folders left empty by the move are
+ * sent to the Drive bin. Can be run again safely (it continues where it stopped). */
+function menuReorganizar() {
+  var r = reorganizarArquivo_();
+  var msg = 'Arquivo arrumado.\n\n' +
+    'PDF arrumados: ' + r.pdf + '\n' +
+    'Cópias editáveis movidas para _Sistema/Documentos: ' + r.html + '\n' +
+    'Outros ficheiros: ' + r.outros + '\n' +
+    'Pastas vazias retiradas: ' + r.folders + '\n' +
+    (r.more ? '\nAinda há ficheiros por arrumar: execute o menu 6 outra vez.\n' : '') +
+    '\nPasta: ' + rootArquivo_().getUrl();
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
+  return r;
+}
+
+var OLD_TYPE_DIRS_ = { '01_Relatorios': 'relatorio', '02_Orcamentos': 'orcamento', '03_Recibos': 'recibo', '04_Completos': '', '05_Outros': 'outros' };
+var OLD_TRASH_DIRS_ = { 'Lixo': 1, 'Corbeille': 1, 'Trash': 1, 'Papelera': 1 };
+
+function blockTag_(html, key) {
+  var m = String(html || '').match(new RegExp('<[^>]*data-abene-block="' + key + '"[^>]*>'));
+  return m ? m[0] : '';
+}
+
+function tagAttr_(tag, name) {
+  var m = String(tag || '').match(new RegExp(name + '="([^"]*)"'));
+  return m ? m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>') : '';
+}
+
+function blockPayload_(tag) {
+  var b64 = tagAttr_(tag, 'data-abene-payload');
+  if (!b64) return {};
+  try {
+    return JSON.parse(Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString('UTF-8')) || {};
+  } catch (e) { return {}; }
+}
+
+function readArquivoRows_() {
+  var sh = getSheetByKey_('ARQUIVO');
+  var out = [];
+  if (!sh || sh.getLastRow() < 2) return out;
+  var vals = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(14, sh.getLastColumn())).getValues();
+  var i, r;
+  for (i = 0; i < vals.length; i++) {
+    r = vals[i];
+    if (!r[0]) continue;
+    out.push({ row: i + 2, id: String(r[0]), name: String(r[1] || ''), type: String(r[2] || ''), client: String(r[3] || ''),
+      pasta: String(r[4] || ''), concluded: String(r[5]) === '1', updatedAt: String(r[6] || ''), archivedAt: String(r[6] || ''),
+      fileId: String(r[7] || ''), deletedAt: String(r[11] || ''), number: String(r[14] || ''), documentDate: String(r[16] || '') });
+  }
+  return out;
+}
+
+function reorganizarArquivo_() {
+  var started = Date.now();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  var res = { pdf: 0, html: 0, outros: 0, folders: 0, more: false };
+  try {
+    init_();
+    var root = rootArquivo_();
+    var docs = docsFolder_();
+    var rows = readArquivoRows_();
+    var bySuffix = {}, byFileId = {}, htmlCache = {};
+    var i, r;
+    for (i = 0; i < rows.length; i++) {
+      r = rows[i];
+      bySuffix[r.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(-12)] = r;
+      if (r.fileId) byFileId[r.fileId] = r;
+    }
+    function htmlOf(row) {
+      if (!row || !row.fileId) return '';
+      if (htmlCache[row.fileId] == null) htmlCache[row.fileId] = readFile_(row.fileId);
+      return htmlCache[row.fileId];
+    }
+    function timeUp() { return Date.now() - started > 270000; }
+
+    // 1. Editable copies → _Sistema/Documentos/{id}.html
+    var sheet = getSheetByKey_('ARQUIVO');
+    for (i = 0; i < rows.length && !timeUp(); i++) {
+      r = rows[i];
+      var docRow = r;
+      if (!r.fileId) continue;
+      try {
+        var f = DriveApp.getFileById(r.fileId);
+        if (!fileHasParent_(f, docs)) { f.moveTo(docs); res.html++; }
+        var nm = r.id.replace(/[^a-zA-Z0-9_-]/g, '') + '.html';
+        if (f.getName() !== nm) f.setName(nm);
+      } catch (eF) {}
+      sheet.getRange(docRow.row, 10, 1, 2).setValues([['', obraPath_(r.client, r.pasta)]]);
+    }
+
+    // 2. Old folders (Cliente/Pasta/NN_Tipo/Ano/Estado, Lixo/…) → Clientes/Cliente/Obra/Tipo
+    var reserved = {};
+    reserved[CLIENTES_FOLDER] = 1; reserved['_Sistema'] = 1; reserved['Google_Docs'] = 1;
+    var antigos = null;
+    function placeFile(file, path) {
+      // path = folder names from the top folder down to the file's folder
+      var p = path.slice();
+      if (OLD_TRASH_DIRS_[p[0]]) p.shift();
+      var client = p[0] === '00_Sem_cliente' ? '' : (p[0] || '');
+      var pasta = p[1] === '00_Sem_pasta' ? '' : (p[1] || '');
+      var oldType = OLD_TYPE_DIRS_.hasOwnProperty(p[2]) ? OLD_TYPE_DIRS_[p[2]] : 'outros';
+      var name = file.getName();
+      var mime = file.getMimeType();
+      if (byFileId[file.getId()]) return;
+      if (mime === 'application/pdf') {
+        var m = name.match(/_(relatorio|orcamento|recibo)_v(\d+)/);
+        var etape = m ? m[1] : (oldType || 'outros');
+        var rev = m ? Number(m[2]) : 1;
+        var stamp = (name.match(/_(\d{8})\d{6}_/) || [])[1] || '';
+        var date = stamp ? stamp.slice(0, 4) + '-' + stamp.slice(4, 6) + '-' + stamp.slice(6, 8) : '';
+        var number = (name.match(/((?:ORC|REC|DOC|REL)-\d{4}-\d+)/) || [])[1] || '';
+        var owner = null, parts = name.replace(/\.pdf?$/i, '').split('_'), k;
+        for (k = 0; k < parts.length && !owner; k++) {
+          if (bySuffix[parts[k]]) owner = bySuffix[parts[k]];
+          else if (k + 1 < parts.length && bySuffix[parts[k] + '_' + parts[k + 1]]) owner = bySuffix[parts[k] + '_' + parts[k + 1]];
+        }
+        var html = htmlOf(owner);
+        var nif = '', total = '';
+        if (html) {
+          var rTag = blockTag_(html, 'receipt'), dTag = blockTag_(html, 'devis');
+          var tag = etape === 'recibo' ? rTag : (etape === 'orcamento' ? dTag : '');
+          if (tag) {
+            number = tagAttr_(tag, 'data-abene-number') || number;
+            date = tagAttr_(tag, 'data-abene-date') || date;
+            nif = tagAttr_(tag, 'data-abene-nif');
+            total = tagAttr_(tag, 'data-abene-total');
+            client = tagAttr_(tag, 'data-abene-client') || client;
+          }
+          var site = String(blockPayload_(dTag).site || '').trim();
+          if (site) pasta = site;
+        }
+        if (!date) date = String(file.getDateCreated().toISOString());
+        var target = typeFolder_(client, pasta, etape);
+        var newName = pdfFileName_(etape, number, client, date, rev);
+        file.moveTo(target);
+        if (name !== newName) file.setName(newName);
+        registerDocument_({ number: number, etape: etape, date: date, client: client, nif: nif, pasta: pasta,
+          total: total, rev: rev, url: file.getUrl(), ownerId: owner ? owner.id : '' });
+        res.pdf++;
+        return;
+      }
+      if (/^text\/(html|plain)$/.test(mime) || /\.html?$/i.test(name)) {
+        // old copies no longer used by the app: kept, out of the clients' folders
+        if (!antigos) antigos = childFolder_(sistema_(), 'Antigos');
+        file.moveTo(antigos);
+        res.outros++;
+        return;
+      }
+      file.moveTo(typeFolder_(client, pasta, oldType === '' ? 'outros' : oldType));
+      res.outros++;
+    }
+    function walk(folder, path) {
+      var files = folder.getFiles();
+      while (files.hasNext()) {
+        if (timeUp()) { res.more = true; return; }
+        placeFile(files.next(), path);
+      }
+      var subs = folder.getFolders(), sub;
+      while (subs.hasNext()) {
+        sub = subs.next();
+        walk(sub, path.concat([sub.getName()]));
+        if (res.more) return;
+      }
+    }
+    function emptyFolders(folder) {
+      var subs = folder.getFolders();
+      while (subs.hasNext()) emptyFolders(subs.next());
+      if (!folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {
+        folder.setTrashed(true);
+        res.folders++;
+      }
+    }
+    var tops = root.getFolders(), top, list = [];
+    while (tops.hasNext()) list.push(tops.next());
+    for (i = 0; i < list.length && !res.more; i++) {
+      top = list[i];
+      if (reserved[top.getName()]) continue;
+      walk(top, [top.getName()]);
+      if (!res.more) emptyFolders(top);
+    }
+    if (!res.more) {
+      var cl = clientesFolder_().getFolders();
+      while (cl.hasNext()) emptyFolders(cl.next());
+    }
+    // A receipt kept in the same document as its quote belongs to the quote's job.
+    for (i = 0; i < rows.length; i++) {
+      r = rows[i];
+      var h = htmlOf(r);
+      var site = h ? String(blockPayload_(blockTag_(h, 'devis')).site || '').trim() : '';
+      if (site && site !== r.pasta && blockTag_(h, 'receipt')) {
+        sheet.getRange(r.row, 5).setValue(site);
+        sheet.getRange(r.row, 11).setValue(obraPath_(r.client, site));
+      }
+    }
+
+    // 3. Folha + leia-me + índice
+    var arq = readArquivoRows_();
+    saveFolders_(readFolders_().map(function (f) {
+      return { kind: f.kind || 'pasta', label: f.label, client: f.client || '' };
+    }), arq);
+    writeReadme_();
+    writeIndexCsv_(arq);
+    log_('REORGANIZAR', true, JSON.stringify(res));
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function saveJournal_(list) {
