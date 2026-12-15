@@ -381,6 +381,33 @@
         return '<div class="gr-goldbar gr-rules" contenteditable="false" aria-hidden="true">' +
             '<span class="gr-rule-navy"></span><span class="gr-rule-gold"></span></div>';
     }
+    /* Job (obra) of a receipt = the job of the quote it pays — never its « Referente a » text
+       (a receipt was filed in a folder named « Adiantamento 50% — orçamento … »). */
+    function receiptObra(data) {
+        data = data || {};
+        try {
+            var host = ed();
+            var devis = host && host.querySelector('[data-abene-block="devis"]');
+            var pay = devis ? (decodePayload(devis) || {}) : {};
+            if (pay.site) return String(pay.site).trim();
+        } catch (eEd) {}
+        var ref = String(data.quoteRef || '').trim();
+        try {
+            if (ref && window.abeneArquivoApi && typeof window.abeneArquivoApi.allEntries === 'function') {
+                var hit = (window.abeneArquivoApi.allEntries() || []).filter(function (e) {
+                    return e && !e.deletedAt && String(e.number || '') === ref && e.pasta;
+                })[0];
+                if (hit) return String(hit.pasta).trim();
+            }
+        } catch (eArq) {}
+        try {
+            var job = JSON.parse(localStorage.getItem('abeneLastJobV1') || 'null');
+            if (job && job.pasta && String(job.client || '').trim().toLowerCase() === String(data.payerName || '').trim().toLowerCase()) {
+                return String(job.pasta).trim();
+            }
+        } catch (eJob) {}
+        return '';
+    }
     function decodePayload(el) {
         if (!el) return null;
         var b64 = el.getAttribute('data-abene-payload');
@@ -1778,7 +1805,7 @@
                         number: data.number,
                         name: (window.abene && window.abene.documentState && window.abene.documentState.name) || '',
                         client: isQuote ? data.client : data.payerName,
-                        pasta: (isQuote ? (data.site || data.object) : (data.object || '')) || '',
+                        pasta: isQuote ? ((data.site || data.object) || '') : receiptObra(data),
                         nif: isQuote ? data.clientNif : data.payerNif,
                         type: isQuote ? 'orcamento' : 'recibo',
                         silent: true
@@ -2115,7 +2142,7 @@
                     silent: true,
                     concluded: true,
                     client: kind === 'devis' ? data.client : data.payerName,
-                    pasta: (kind === 'devis' ? (data.site || data.object) : (data.object || '')) || undefined,
+                    pasta: (kind === 'devis' ? (data.site || data.object) : receiptObra(data)) || undefined,
                     nif: kind === 'devis' ? data.clientNif : data.payerNif
                 });
                 if (!archiveId) throw new Error('archive-failed');

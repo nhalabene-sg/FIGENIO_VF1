@@ -786,6 +786,23 @@
         }
         return last;
     }
+    /* Number / amount / NIF / date of ONE paper (quote or receipt) of a document.
+       A document holding both a quote and a receipt used to give the receipt PDF the
+       quote's number (« ORC-2026-0005 … recibo »). */
+    function etapeInfo(html, etape) {
+        var out = { number: '', total: '', nif: '', date: '', client: '' };
+        var key = etape === 'recibo' ? 'receipt' : (etape === 'orcamento' ? 'devis' : '');
+        if (!key || !html) return out;
+        var d = parseHtml(html);
+        var el = d.querySelector('[data-abene-block="' + key + '"]');
+        if (!el) return out;
+        out.number = String(el.getAttribute('data-abene-number') || '').trim();
+        out.total = String(el.getAttribute('data-abene-total') || '').trim();
+        out.nif = String(el.getAttribute('data-abene-nif') || '').trim();
+        out.date = String(el.getAttribute('data-abene-date') || '').trim();
+        out.client = String(el.getAttribute('data-abene-client') || '').trim();
+        return out;
+    }
     function decodeBlockPayload(el) {
         if (!el) return null;
         if (window.abeneComercial && typeof window.abeneComercial.decodePayload === 'function') {
@@ -1463,12 +1480,17 @@
             return Promise.resolve(rec);
         }
         var period = entryPeriod(entry || rec);
+        var info = etapeInfo(entry && entry.html, rec.etape);
         return blobToBase64(rec.blob).then(function (base64) {
             return window.abeneSheetsCall('SAVE_FINAL_PDF', {
                 ownerId: rec.ownerId,
                 etape: rec.etape,
                 rev: rec.rev,
                 number: rec.number || entry.number || '',
+                etapeNumber: info.number || rec.number || '',
+                nif: info.nif || entry.nif || '',
+                total: info.total || '',
+                documentDate: info.date || entry.documentDate || '',
                 name: rec.name || entry.name || '',
                 client: entry.client || '',
                 pasta: entry.pasta || '',
@@ -3065,7 +3087,7 @@
                     ownerId: ownerIdOf(entry),
                     etape: etape,
                     rev: next,
-                    number: entry.number || opts.number || '',
+                    number: etapeInfo(entry.html, etape).number || opts.number || entry.number || '',
                     name: entry.name || '',
                     createdAt: new Date().toISOString(),
                     bytes: blob.size || 0,
@@ -3400,12 +3422,21 @@
         renderList();
         renderPreview();
     }
-    function upsertArchiveEntry(entry) {
+    function upsertArchiveEntry(entry, boundId) {
         var list = loadStore();
-        var existing = list.filter(function (e) {
+        /* Same open document, same client, same paper number (the quote keeps its number when
+           its receipt is added): update that entry. Before, confirming the receipt after the
+           quote created a second entry for the same document. */
+        var bound = boundId ? list.filter(function (e) {
+            return e && !e.deletedAt && !e.protected && String(e.id) === String(boundId) &&
+                (e.client || '').toLowerCase() === (entry.client || '').toLowerCase() &&
+                !!e.number && e.number === entry.number;
+        })[0] : null;
+        var existing = bound || list.filter(function (e) {
             return !e.deletedAt && e.name === entry.name && (e.client || '') === (entry.client || '') && e.type === entry.type;
         })[0];
-        if (existing && (existing.concluded || existing.protected)) existing = null;
+        if (existing && existing !== bound && (existing.concluded || existing.protected)) existing = null;
+        if (existing && bound) existing.type = entry.type;
         if (existing) {
             existing.html = entry.html;
             existing.concluded = entry.concluded;
@@ -3498,7 +3529,7 @@
             gdocsFileId: ds.gdocsFileId || '',
             gdocsUrl: ds.gdocsUrl || ''
         };
-        var boundId = upsertArchiveEntry(entry);
+        var boundId = upsertArchiveEntry(entry, ds.archiveEntryId);
         if (!boundId) return null;
         // Keep the open document bound to this Arquivo entry so later Guardar updates the same ficha.
         try {
@@ -3748,7 +3779,7 @@
                 ownerId: ownerIdOf(entry),
                 etape: etape,
                 rev: lastRev + 1,
-                number: entry.number || num,
+                number: etapeInfo(entry.html, etape).number || num || entry.number,
                 name: entry.name || attachment.name || '',
                 createdAt: new Date().toISOString(),
                 bytes: blob.size,
