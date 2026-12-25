@@ -344,10 +344,10 @@ function initialiserSysteme(opt) {
     'Conta Google : ' + (me || '(autorizar o Gmail)') + '\n' +
     'Folha : ' + ss_().getUrl() + '\n' +
     'Drive   : ' + root.getUrl() + '\n' +
-    'Chave de acesso da API ABENE : ' + syncToken + '\n' +
+    'Chave de acesso da aplicação : ' + syncToken + '\n' +
     (share && share.shared ? 'Partilhado com : ' + share.email + '\n' : '') +
     '\nEm seguida: Implementar → Aplicação Web → Eu / Qualquer pessoa\n' +
-    'Cole o URL /exec e a Chave de acesso da API ABENE em Genius Raros → Definições.';
+    'Cole o URL /exec e a Chave de acesso da aplicação em Genius Raros → Definições.';
   if (!silent) {
     try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
   }
@@ -412,12 +412,12 @@ function menuAide() {
     '2. CFG.INSTALLER_EMAIL = o vosso Gmail (acesso Drive se necessário)\n' +
     '3. Implantações → Nova implantação → Aplicação Web\n' +
     '   Executar: Eu    Quem tem acesso: Qualquer pessoa\n' +
-    '4. Copiar o URL /exec e a Chave de acesso da API ABENE → ⚙ Definições da aplicação\n' +
+    '4. Copiar o URL /exec e a Chave de acesso da aplicação → ⚙ Definições da aplicação\n' +
     '5. Depois de acrescentar linhas (' + preferredSheetName_('CLIENTS') + ', ' + preferredSheetName_('ARTICLES') + ', ' + preferredSheetName_('FOLDERS') + '):\n' +
     '   menu Genius Raros → 5. Atualizar dados da folha\n' +
     '   depois na app: botão Atualizar.\n\n' +
     'Ficheiros → Drive do cliente. E-mails → Gmail do cliente.\n' +
-    'Não é preciso criar uma chave da API Google Cloud. A Chave de acesso da API ABENE é privada e única para esta instalação.'
+    'Não é preciso criar uma chave da API Google Cloud. A Chave de acesso da aplicação é privada e única para esta instalação.'
   );
 }
 
@@ -997,7 +997,7 @@ function openGdocs_(data) {
   };
 }
 
-/** Exporta o Google Doc ligado → HTML para recarregar no editor ABENE. */
+/** Exporta o Google Doc ligado → HTML para recarregar no editor. */
 function pullGdocs_(data) {
   data = data || {};
   var id = String(data.fileId || data.id || data.gdocsFileId || '').replace(/[^a-zA-Z0-9_-]/g, '');

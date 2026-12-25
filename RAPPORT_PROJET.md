@@ -8,7 +8,7 @@
 > **Dépôt PUBLIC :** n'y mettez jamais d'URL `/exec` privée, de clé API, de jeton, d'e-mail privé ni de données de client.
 > Ce projet n'a aucun lien avec les projets Next Level ni BissauRide.
 
-Dernière mise à jour : 2026-12-18
+Dernière mise à jour : 2026-12-25
 
 ## 1. Résumé
 
@@ -51,14 +51,20 @@ puis un **pack pour le comptable** au Portugal qui liste tous les reçus.
 | Limites de l'export Excel | `docs/EXCEL-EXPORT-LIMITES.md` |
 | Organisation du dossier | `ORGANISATION.md`, `README.md` |
 
-## 4. État actuel (au 2026-12-15)
+## 4. État actuel (au 2026-12-25)
 
 - Version unique fusionnée le 10/12/2026 (`ABENE_FINAL`), avec les corrections de septembre et les travaux d'octobre.
 - Testé le 14/12 sur ordinateur et sur téléphone : rapport → devis → reçu, numérotation, brouillons, reçu définitif verrouillé, export comptable,
   PDF long, mode hors ligne, mise en page Word, images, paragraphes et raccourcis, 170 boutons du ruban, sans erreur JavaScript.
 - 15/12 : nouvelle organisation des documents dans Drive (script v3.0) et onglet `REGISTO_DOCUMENTOS` dans la feuille ; le reçu porte son
   propre numéro REC et il est rangé dans le chantier du devis.
-- Reste : publication pour l'utilisateur final quand le propriétaire le demandera.
+- 25/12 : les mots « abene », « afonso » et « nhalabene » n'apparaissent plus dans aucun document (PDF, Word, impression, Google Docs,
+  e-mails, pack comptable). Les champs de l'entreprise qui les contiennent sont vidés : le propriétaire doit saisir l'e-mail, le site, le CAE
+  et le BIC propres à l'entreprise. Un avertissement s'affiche si un document les contient encore.
+- 25/12 : mise en page revue : formes dans le PDF, images limitées à la colonne, listes et texte centré corrects dans Word, table des
+  matières avec points et numéros de page (et son cadre), WordArt et zones de texte fidèles, en-tête à partir de la page 2, sauts de colonne
+  au même endroit dans le PDF et dans Word.
+- Reste : installer le script v3 dans Google (quand le PC est allumé) ; publication pour l'utilisateur final quand le propriétaire le demandera.
 
 ## 5. Procédure de mise à jour (obligatoire pour chaque agent)
 
@@ -74,6 +80,7 @@ puis un **pack pour le comptable** au Portugal qui liste tous les reçus.
 
 | Date | Changement | Reste à faire / à tester |
 |---|---|---|
+| 2026-12-25 | Noms privés retirés des documents ; analyse complète de la mise en page et corrections PDF/Word | Installer le script v3 dans Google ; saisir e-mail/site/CAE/BIC de l'entreprise |
 | 2026-12-18 | Création de ce rapport d'entrée, de `AGENTS.md` et de `CLAUDE.md` | — |
 | 2026-12-15 | Organisation des documents Drive (Clientes/Cliente/Obra/Tipo), `REGISTO_DOCUMENTOS`, script v3.0 | — |
 | 2026-12-14 | Vérification générale ; menus du ruban gardés dans la fenêtre ; publication GitHub Pages relancée | — |

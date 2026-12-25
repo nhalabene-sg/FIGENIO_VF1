@@ -778,7 +778,7 @@
             'Base_IVA23', 'IVA_23', 'Base_IVA13', 'IVA_13', 'Base_IVA6', 'IVA_6', 'Base_Isento',
             'Total_IVA', 'Total_Documento', 'Moeda', 'ContaSNC', 'IBAN',
             'MetodoPagamento', 'DocumentoOrigem', 'SugestaoDocumentoAT', 'NaoEFaturaAT',
-            'UsoContabilista', 'AcaoContabilista', 'FaturaACriar', 'DocumentoABENE_NaoFatura', 'Aviso'
+            'UsoContabilista', 'AcaoContabilista', 'FaturaACriar', 'DocumentoComercial_NaoFatura', 'Aviso'
         ];
         var lineHdr = [
             'TipoDocumento', 'CodigoSAFT', 'Serie', 'Numero', 'Data', 'NIF_Emitente', 'NIF_Cliente',

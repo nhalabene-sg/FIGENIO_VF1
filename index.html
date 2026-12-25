@@ -889,6 +889,11 @@
         .page.abene-cols-2 { column-count: 2; }
         .page.abene-cols-3 { column-count: 3; }
         .page.abene-cols-rule { column-rule: 1px solid #c0c0c0; }
+        /* In columns a picture never spills into the next column (as in Word). */
+        .page.abene-cols-2 .abene-pic, .page.abene-cols-3 .abene-pic,
+        .page.abene-cols-2 img, .page.abene-cols-3 img,
+        .page.abene-cols-2 table, .page.abene-cols-3 table { max-width: 100% !important; }
+        .page.abene-cols-2 .abene-pic img, .page.abene-cols-3 .abene-pic img { width: 100% !important; height: auto !important; }
         .page.abene-cols-2 > .abene-cover,
         .page.abene-cols-2 > .abene-titlepage,
         .page.abene-cols-2 > .abene-page-flow,
@@ -6418,7 +6423,7 @@
                         <span class="icon">📄</span>
                         <span data-i18n="gdocsOpen">Google Docs</span>
                     </button>
-                    <button type="button" class="ribbon-btn" onclick="abeneSendToGoogleDocs()" title="Enviar as alterações de ABENE para o mesmo Google Docs, após confirmação"><span>↑ Docs</span><span>Enviar alterações</span></button>
+                    <button type="button" class="ribbon-btn" onclick="abeneSendToGoogleDocs()" title="Enviar as alterações deste documento para o mesmo Google Docs, após confirmação"><span>↑ Docs</span><span>Enviar alterações</span></button>
                     <button type="button" class="ribbon-btn" id="btnGdocsPull" onclick="abenePullFromGoogleDocs && abenePullFromGoogleDocs()" data-i18n-title="gdocsPullHint" title="Atualizar o Word a partir do Google Docs ligado">
                         <span class="icon">↻</span>
                         <span data-i18n="gdocsPull">Atualizar Docs</span>
@@ -7630,7 +7635,7 @@
     <input type="file" id="fileInput" style="display:none" accept=".html,.htm,.txt,.docx,.json" onchange="loadFile(event)">
     <input type="file" id="imageInput" style="display:none" accept="image/*" multiple onchange="handleImageUpload(event)">
 
-    <script src="libs/abene-i18n.js?v=20261212-client-1"></script>
+    <script src="libs/abene-i18n.js?v=20261225-names-1"></script>
     <script src="libs/abene-tips.js?v=20260915-cite-1"></script>
     <script src="libs/abene-tips-mobile.js?v=20260923-mobile-tip-1"></script>
     <script src="libs/abene-page-geometry.js?v=20260914-review-1"></script>
@@ -7643,6 +7648,52 @@
                 return n;
             } catch (e) {
                 return 'Genius Raros';
+            }
+        };
+        /* Names that must never appear in a document (PDF, Word, e-mail, Drive, accountant pack). */
+        window.ABENE_PRIVATE_NAMES = /abene|afonso|nhalabene/i;
+        window.abeneFindPrivateNames = function (text) {
+            var found = String(text || '').match(/[^\s<>"'()]*(abene|afonso|nhalabene)[^\s<>"'()]*/ig) || [];
+            var seen = {};
+            return found.filter(function (w) {
+                var k = w.toLowerCase();
+                if (seen[k]) return false;
+                seen[k] = 1;
+                return true;
+            });
+        };
+        /* Company data printed on documents: a value holding one of those names is removed
+           (the field is left empty, to be filled with the company's own details). */
+        window.abeneStripPrivateNames = function (c) {
+            var cleared = [];
+            if (!c || typeof c !== 'object') return cleared;
+            ['name', 'legalForm', 'cae', 'address', 'phone', 'email', 'website', 'iban', 'bic', 'slogan', 'country'].forEach(function (k) {
+                if (c[k] != null && window.ABENE_PRIVATE_NAMES.test(String(c[k]))) {
+                    cleared.push(k);
+                    c[k] = k === 'name' ? 'Genius Raros' : '';
+                }
+            });
+            delete c.brandName;
+            return cleared;
+        };
+        /* Last check before a document leaves the app (PDF, Word, print, Google Docs). */
+        window.abeneGuardPrivateNames = function () {
+            try {
+                var parts = [];
+                var ed = document.getElementById('editor');
+                if (ed) {
+                    parts.push(ed.innerText || '');
+                    ed.querySelectorAll('a[href]').forEach(function (a) { parts.push(a.getAttribute('href') || ''); });
+                    ed.querySelectorAll('img[alt]').forEach(function (im) { parts.push(im.getAttribute('alt') || ''); });
+                }
+                var chrome = document.getElementById('pageChrome');
+                if (chrome) parts.push(chrome.innerText || '');
+                var hits = window.abeneFindPrivateNames(parts.join('\n'));
+                if (!hits.length) return true;
+                return window.confirm('Este documento contém: ' + hits.slice(0, 6).join(', ') +
+                    '\n\nEstes nomes não devem aparecer nos documentos. Corrija o texto (ou os dados da empresa nas Definições).\n\nContinuar mesmo assim?');
+            } catch (e) {
+                return true;
             }
         };
         window.abeneBrandFolder = function () {
@@ -7681,7 +7732,7 @@
             cae: '',
             address: '',
             phone: '',
-            email: (typeof ACCOUNT_EMAIL === 'string' && ACCOUNT_EMAIL) ? ACCOUNT_EMAIL : '',
+            email: '',
             website: '',
             iban: '',
             bic: '',
@@ -7709,6 +7760,9 @@
         };
         let companyData = { ...defaultCompanyData, ...JSON.parse(localStorage.getItem('abeneCompanyData') || '{}') };
         delete companyData.brandName;
+        if (window.abeneStripPrivateNames(companyData).length) {
+            try { localStorage.setItem('abeneCompanyData', JSON.stringify(companyData)); } catch (eStrip) {}
+        }
         // Saved company settings belong to the user, including legacy names and emails.
         companyData.excelEnabled = false;
         if (!companyData.appsScriptUrl && typeof API_URL === 'string' && API_URL) {
@@ -7718,7 +7772,6 @@
         }
         if (typeof ACCOUNT_EMAIL === 'string' && ACCOUNT_EMAIL) {
             var accountChanged = false;
-            if (!companyData.email) { companyData.email = ACCOUNT_EMAIL; accountChanged = true; }
             if (!companyData.installerEmail) {
                 companyData.installerEmail = ACCOUNT_EMAIL; accountChanged = true;
             }
@@ -8680,6 +8733,114 @@
                 sel.removeAllRanges();
                 sel.addRange(r);
             } catch (eHead) {}
+        });
+
+        /* Clean paragraph structure, as in Word: a list or block is never inside a <p>, and
+           Enter after a list or heading gives a normal paragraph (not a bare <div>).
+           Before, a list made from the first paragraph stayed inside it (<p><ul>…), the next
+           list and paragraphs nested in <div>s: bullets stuck to the margin on screen and the
+           Word copy lost the paragraph settings (a centred line came out left-aligned). */
+        const ABENE_BLOCK_SEL = 'ul,ol,div,table,p,h1,h2,h3,h4,h5,h6,blockquote,pre,figure,hr';
+        function abeneKeepCaret(fn) {
+            const sel = window.getSelection();
+            let node = null, off = 0;
+            if (sel && sel.rangeCount && editor.contains(sel.anchorNode)) { node = sel.anchorNode; off = sel.anchorOffset; }
+            fn();
+            if (node && editor.contains(node)) {
+                try {
+                    const r = document.createRange();
+                    r.setStart(node, Math.min(off, node.nodeType === 3 ? node.length : node.childNodes.length));
+                    r.collapse(true);
+                    sel.removeAllRanges();
+                    sel.addRange(r);
+                } catch (eCaret) {}
+            }
+        }
+        function abeneIsBareDiv(el) {
+            if (!el || el.tagName !== 'DIV' || el.className || el.id) return false;
+            for (let i = 0; i < el.attributes.length; i++) {
+                const a = el.attributes[i].name;
+                if (a !== 'style' && a !== 'dir') return false;
+            }
+            return !el.querySelector(ABENE_BLOCK_SEL);
+        }
+        window.abeneNormalizeBlocks = function () {
+            if (!editor || document.body.classList.contains('abene-excel-mode')) return false;
+            let changed = false;
+            abeneKeepCaret(function () {
+                // 1. <p> holding blocks → split: blocks out, inline runs into paragraphs of the same style
+                let guard = 0, bad;
+                while ((bad = Array.from(editor.querySelectorAll('p')).find(function (p) {
+                    return Array.from(p.children).some(function (c) { return c.matches(ABENE_BLOCK_SEL); });
+                })) && guard++ < 200) {
+                    const frag = document.createDocumentFragment();
+                    let run = null;
+                    Array.from(bad.childNodes).forEach(function (n) {
+                        if (n.nodeType === 1 && n.matches(ABENE_BLOCK_SEL)) {
+                            run = null;
+                            frag.appendChild(n);
+                        } else {
+                            if (n.nodeType === 3 && !n.nodeValue.trim() && !run) return;
+                            if (!run) {
+                                run = bad.cloneNode(false);
+                                frag.appendChild(run);
+                            }
+                            run.appendChild(n);
+                        }
+                    });
+                    bad.replaceWith(frag);
+                    changed = true;
+                }
+                // 2. bare <div> wrappers around blocks → unwrap; bare <div> lines → paragraphs
+                guard = 0;
+                let wrap;
+                while ((wrap = Array.from(editor.querySelectorAll('div')).find(function (d) {
+                    if (d.className || d.id || d.closest('table, .abene-tbox, [data-abene-block], [contenteditable="false"], .gr-letterhead')) return false;
+                    for (let i = 0; i < d.attributes.length; i++) {
+                        const a = d.attributes[i].name;
+                        if (a !== 'style' && a !== 'dir') return false;
+                    }
+                    return !!d.querySelector(':scope > ul, :scope > ol, :scope > div, :scope > p, :scope > table, :scope > h1, :scope > h2, :scope > h3');
+                })) && guard++ < 200) {
+                    const frag = document.createDocumentFragment();
+                    let run = null;
+                    Array.from(wrap.childNodes).forEach(function (n) {
+                        if (n.nodeType === 1 && n.matches(ABENE_BLOCK_SEL)) { run = null; frag.appendChild(n); }
+                        else {
+                            if (n.nodeType === 3 && !n.nodeValue.trim() && !run) return;
+                            if (!run) { run = document.createElement('p'); run.className = 'abene-normal'; if (wrap.getAttribute('style')) run.setAttribute('style', wrap.getAttribute('style')); frag.appendChild(run); }
+                            run.appendChild(n);
+                        }
+                    });
+                    wrap.replaceWith(frag);
+                    changed = true;
+                }
+                // 3. completely empty paragraphs (no text, not even a line break) take no room on
+                //    screen but a full line in Word: drop them
+                Array.from(editor.querySelectorAll('p')).forEach(function (p) {
+                    if (p.childNodes.length || editor.children.length < 2) return;
+                    if (p.closest('td, th, .abene-tbox, [contenteditable="false"]')) return;
+                    p.remove();
+                    changed = true;
+                });
+                Array.from(editor.querySelectorAll(':scope > div')).forEach(function (d) {
+                    if (!abeneIsBareDiv(d)) return;
+                    const p = document.createElement('p');
+                    p.className = 'abene-normal';
+                    if (d.getAttribute('style')) p.setAttribute('style', d.getAttribute('style'));
+                    while (d.firstChild) p.appendChild(d.firstChild);
+                    if (!p.firstChild) p.innerHTML = '<br>';
+                    d.replaceWith(p);
+                    changed = true;
+                });
+            });
+            return changed;
+        };
+        editor.addEventListener('input', function (e) {
+            if (!e || !/^(insertParagraph|insertOrderedList|insertUnorderedList|formatBlock|formatIndent|formatOutdent|insertFromPaste|formatJustify)/.test(e.inputType || '')) return;
+            if (editor.querySelector('p ul, p ol, p div, p table, :scope > div:not([class]):not([id]), div:not([class]):not([id]) > ul, div:not([class]):not([id]) > ol')) {
+                window.abeneNormalizeBlocks();
+            }
         });
 
         function undo() {
@@ -10860,7 +11021,7 @@
                 documentState.sentToClient = !!settings.sentToClient;
                 documentState.pdfOwnerId = settings.pdfOwnerId ? String(settings.pdfOwnerId) : '';
                 if (settings.language) { localStorage.setItem('abeneLanguage', settings.language); applyLanguage(settings.language); }
-                if (settings.company) { companyData = { ...defaultCompanyData, ...settings.company }; localStorage.setItem('abeneCompanyData', JSON.stringify(companyData)); }
+                if (settings.company) { companyData = { ...defaultCompanyData, ...settings.company }; window.abeneStripPrivateNames(companyData); localStorage.setItem('abeneCompanyData', JSON.stringify(companyData)); }
                 if (settings.header !== undefined) { pageHeaderText = settings.header; localStorage.setItem('abeneHeader', pageHeaderText); }
                 if (settings.headerTemplate) {
                     pageHeaderTemplate = settings.headerTemplate;
@@ -11344,7 +11505,112 @@ table { border-collapse: collapse; }
                     window._abeneDocxRasters[id] = { src: canvas.toDataURL('image/png'), w: w, h: h };
                 } catch (eR) {}
             }
+            /* WordArt → picture with the same colours, outline, gradient and shadow as on screen
+               (Word only received plain coloured text before). */
+            var arts = editor ? editor.querySelectorAll('.abene-wordart, [data-wordart]') : [];
+            for (const el of Array.from(arts)) {
+                try {
+                    var wr = el.getBoundingClientRect();
+                    var ww = Math.max(16, Math.round(wr.width)), wh = Math.max(16, Math.round(wr.height));
+                    var st = getComputedStyle(el);
+                    var text = String(el.getAttribute('data-wordart-text') || el.textContent || '').trim();
+                    if (!text) continue;
+                    var cv = document.createElement('canvas');
+                    cv.width = ww * 2; cv.height = wh * 2;
+                    var c2 = cv.getContext('2d');
+                    c2.scale(2, 2);
+                    c2.font = st.fontStyle + ' ' + st.fontWeight + ' ' + st.fontSize + ' ' + st.fontFamily;
+                    try { c2.letterSpacing = st.letterSpacing && st.letterSpacing !== 'normal' ? st.letterSpacing : '0px'; } catch (eLs) {}
+                    c2.textBaseline = 'middle';
+                    var style = el.getAttribute('data-wa-style') || 'blue';
+                    var x = parseFloat(st.paddingLeft) || 0, y = wh / 2;
+                    if (style === 'blue' || style === 'gold') {
+                        c2.fillStyle = style === 'gold' ? '#0b1223' : '#dbe7f5';
+                        var off = style === 'gold' ? 1 : 2;
+                        c2.fillText(text, x + off, y + off);
+                        c2.fillStyle = style === 'gold' ? '#c9a84c' : '#2b579a';
+                        c2.fillText(text, x, y);
+                    } else if (style === 'outline') {
+                        c2.lineWidth = 2;
+                        c2.strokeStyle = '#2b579a';
+                        c2.strokeText(text, x, y);
+                    } else if (style === 'fill') {
+                        var tw = c2.measureText(text).width || ww;
+                        var gr = c2.createLinearGradient(x, 0, x + tw, 0);
+                        gr.addColorStop(0, '#2b579a');
+                        gr.addColorStop(1, '#5B9BD5');
+                        c2.fillStyle = gr;
+                        c2.fillText(text, x, y);
+                    } else {
+                        c2.fillStyle = st.color || '#2b579a';
+                        c2.fillText(text, x, y);
+                    }
+                    var wid = 'r' + (++n);
+                    el.setAttribute('data-abene-rid', wid);
+                    window._abeneDocxRasters[wid] = { src: cv.toDataURL('image/png'), w: ww, h: wh };
+                } catch (eWa) {}
+            }
         }
+        function abeneRasterRun(el, ImageRun) {
+            const rs = el && window._abeneDocxRasters && window._abeneDocxRasters[el.getAttribute('data-abene-rid')];
+            if (!rs) return null;
+            const im = document.createElement('img');
+            im.src = rs.src;
+            im.setAttribute('width', String(rs.w));
+            im.setAttribute('height', String(rs.h));
+            return docxImageRun(im, ImageRun);
+        }
+        window.abeneRasterRun = abeneRasterRun;
+        /* Columns: Word breaks columns where it likes. Mark each block (or the first object of
+           a paragraph) where the screen starts a new column or page, so that the Word copy
+           breaks at the same places. Returns the marked elements (to unmark after copying). */
+        window.abeneDocxMarkColumns = function () {
+            const marked = [];
+            const docxCols = Math.max(1, Number((window.abene && window.abene.pageColumns) || 1) || 1);
+            if (docxCols < 2 || !editor) return marked;
+            try {
+                const er = editor.getBoundingClientRect();
+                const ph = (typeof getPageHeight === 'function' ? getPageHeight() : 1123) || 1123;
+                const scale = er.width && editor.offsetWidth ? er.width / editor.offsetWidth : 1;
+                const ecs = getComputedStyle(editor);
+                const padL = parseFloat(ecs.paddingLeft) || 0, padR = parseFloat(ecs.paddingRight) || 0;
+                const gap = parseFloat(ecs.columnGap) || 48;
+                const colW = Math.max(40, (editor.offsetWidth - padL - padR - gap * (docxCols - 1)) / docxCols);
+                const keyOf = function (rr) {
+                    const x = (rr.left - er.left) / scale - padL;
+                    const col = Math.max(0, Math.min(docxCols - 1, Math.floor((x + gap / 2) / (colW + gap))));
+                    return Math.floor(((rr.top - er.top) / scale) / ph) + ':' + col;
+                };
+                let prevKey = null;
+                Array.from(editor.children).forEach(function (b) {
+                    if (b.matches('.abene-page-flow, .page-decoration, .page-gap-band, .abene-page-break-spacer, [data-abene-cont], .watermark, .abene-notes, .page-break-marker')) return;
+                    const pos = getComputedStyle(b).position;
+                    if (pos === 'absolute' || pos === 'fixed') return;
+                    const r = b.getBoundingClientRect();
+                    if ((!r.height && !r.width) || r.left < er.left - 4) return;
+                    const key = keyOf(r);
+                    if (prevKey !== null && key !== prevKey) {
+                        b.setAttribute('data-abene-colbreak', '1');
+                        marked.push(b);
+                    }
+                    prevKey = key;
+                    Array.from(b.children).forEach(function (c) {
+                        const cr = c.getBoundingClientRect();
+                        if ((!cr.width && !cr.height) || cr.left < er.left - 4) return;
+                        const ck = keyOf(cr);
+                        if (ck !== prevKey) {
+                            c.setAttribute('data-abene-colstart', '1');
+                            marked.push(c);
+                            prevKey = ck;
+                        }
+                    });
+                });
+            } catch (eCol) {}
+            return marked;
+        };
+        window.abeneDocxUnmarkColumns = function (list) {
+            (list || []).forEach(function (b) { b.removeAttribute('data-abene-colbreak'); b.removeAttribute('data-abene-colstart'); });
+        };
         async function abeneDocxFinalize(blob) {
             try {
                 if (!blob || !window.JSZip) return blob;
@@ -11352,9 +11618,20 @@ table { border-collapse: collapse; }
                 var border = editor ? (editor.getAttribute('data-abene-page-border') || (window.abene && window.abene.pageBorder) || '') : '';
                 var wm = editor ? (editor.getAttribute('data-abene-wm') || '') : '';
                 var wmColor = editor ? (editor.getAttribute('data-abene-wm-color') || '#c0c0c0') : '#c0c0c0';
-                if (cols === '1' && !border && !wm) return blob;
                 var zip = await window.JSZip.loadAsync(blob);
                 var docXml = await zip.file('word/document.xml').async('string');
+                if (docXml.indexOf('COLBRK') >= 0) {
+                    docXml = docXml.replace(/<w:p>(?:(?!<\/w:p>)[\s\S])*?COLBRK(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g,
+                        '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="column"/></w:r></w:p>');
+                    if (cols === '1') {
+                        zip.file('word/document.xml', docXml);
+                        return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+                    }
+                }
+                if (cols === '1' && !border && !wm) {
+                    zip.file('word/document.xml', docXml);
+                    return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+                }
                 var bmap = { thin: ['single', 4], med: ['single', 12], thick: ['single', 24], dash: ['dashed', 8], double: ['double', 6] };
                 docXml = docXml.replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g, function (sect) {
                     if (cols === '2' || cols === '3') {
@@ -11451,10 +11728,13 @@ table { border-collapse: collapse; }
                     return;
                 }
                 if (child.hasAttribute && child.hasAttribute('data-wordart')) {
-                    runs.push(abeneWordArtRun(child, TextRun));
+                    runs.push(abeneRasterRun(child, ImageRun) || abeneWordArtRun(child, TextRun));
                     return;
                 }
                 if (child.classList.contains('abene-tbox')) {
+                    /* Exported as a framed box after its paragraph (docxPushBlock). Inside a table
+                       cell there is no room for that: keep the old bordered text. */
+                    if (!child.closest('td, th')) return;
                     const tbBody = child.querySelector('.abene-tbox-body');
                     const tbText = String((tbBody ? tbBody.innerText : child.innerText) || '').replace(/\s+/g, ' ').trim();
                     if (tbText) runs.push(new TextRun({ text: ' ' + tbText + ' ', font: 'Calibri', size: 22, border: { style: 'single', size: 6, color: '2B579A', space: 4 } }));
@@ -11561,6 +11841,33 @@ table { border-collapse: collapse; }
 
         function docxPushBlock(node, children, api) {
             const { Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, AlignmentType, ImageRun, ShadingType, PageBreak } = api;
+            if (node.nodeType === 1 && node.getAttribute('data-abene-colbreak') === '1') {
+                // replaced by a real column break in abeneDocxFinalize
+                children.push(new Paragraph({ children: [new TextRun({ text: '\u2063COLBRK\u2063' })] }));
+            }
+            /* Table of contents box (light frame and background, as on screen). */
+            if (node.classList && node.classList.contains('field-toc') && !node.closest('td, th') && !node.parentElement.closest('.field-toc')) {
+                const inner = [];
+                Array.from(node.childNodes).forEach(function (c) { docxPushBlock(c, inner, api); });
+                if (inner.length) {
+                    const tw = Math.max(120, Math.round(window._abeneDocxColW || node.getBoundingClientRect().width || 600));
+                    const fb = { style: 'single', size: 6, color: 'D0D0D0' };
+                    children.push(new Table({
+                        width: { size: docxPxToTwip(tw), type: WidthType.DXA },
+                        columnWidths: [docxPxToTwip(tw)],
+                        rows: [new TableRow({ children: [new TableCell({
+                            children: inner,
+                            borders: { top: fb, bottom: fb, left: fb, right: fb },
+                            shading: { fill: 'FAFAFA', type: ShadingType ? ShadingType.CLEAR : 'clear', color: 'auto' },
+                            margins: { top: 200, bottom: 200, left: 200, right: 200 },
+                            width: { size: docxPxToTwip(tw), type: WidthType.DXA }
+                        })] })]
+                    }));
+                    children.push(new Paragraph({ spacing: { before: 0, after: 120 }, children: [new TextRun({ text: '' })] }));
+                    return;
+                }
+            }
+
             if (node.nodeType === Node.TEXT_NODE) {
                 var raw = (node.textContent || '').replace(/\u00a0/g, ' ');
                 if (raw.trim()) children.push(new Paragraph({ children: [new TextRun({ text: raw, font: 'Calibri' })] }));
@@ -11573,7 +11880,7 @@ table { border-collapse: collapse; }
                 return;
             }
             if (node.hasAttribute && node.hasAttribute('data-wordart')) {
-                children.push(new Paragraph({ spacing: { before: 120, after: 120 }, children: [abeneWordArtRun(node, TextRun)] }));
+                children.push(new Paragraph({ spacing: { before: 120, after: 120 }, children: [abeneRasterRun(node, ImageRun) || abeneWordArtRun(node, TextRun)] }));
                 return;
             }
             if (node.tagName === 'TABLE') {
@@ -11732,6 +12039,41 @@ table { border-collapse: collapse; }
                 return;
             }
             const heading = { H1: HeadingLevel.HEADING_1, H2: HeadingLevel.HEADING_2, H3: HeadingLevel.HEADING_3, H4: HeadingLevel.HEADING_4 }[node.tagName];
+            /* Table of contents line: title … dotted leader … page number at the right, as in Word. */
+            if (node.classList && (node.classList.contains('abene-toc-row') || node.classList.contains('abene-lof-row')) && window.docx && window.docx.Tab) {
+                const pageEl = node.querySelector('.abene-toc-page');
+                const page = pageEl ? String(pageEl.textContent || '').trim() : '';
+                const titleText = String(node.innerText || '').replace(page ? new RegExp('\\s*' + page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') : /$^/, '').replace(/\s+/g, ' ').trim();
+                let rowW = Math.max(120, Math.round(node.getBoundingClientRect().width || 600));
+                if (window._abeneDocxColW) rowW = Math.min(rowW, Math.round(window._abeneDocxColW));
+                if (node.closest('.field-toc')) rowW = Math.max(100, rowW - 28);
+                const indentPx = parseFloat(node.style.paddingLeft) || 0;
+                const a = node.querySelector('a') || node;
+                const color = cssColorToHex(getComputedStyle(a).color) || '2B579A';
+                const sizePt = (parseFloat(getComputedStyle(node).fontSize) || 14.67) * 0.75;
+                children.push(new Paragraph({
+                    indent: indentPx ? { left: docxPxToTwip(indentPx) } : undefined,
+                    tabStops: [{ type: window.docx.TabStopType.RIGHT, position: docxPxToTwip(rowW - indentPx), leader: window.docx.LeaderType ? window.docx.LeaderType.DOT : 'dot' }],
+                    spacing: { after: 40 },
+                    children: [
+                        new TextRun({ text: titleText, font: 'Calibri', color: color, size: Math.round(sizePt * 2) }),
+                        new TextRun({ children: [new window.docx.Tab(), page], font: 'Calibri', color: '333333', size: Math.round(sizePt * 2) })
+                    ]
+                }));
+                return;
+            }
+            const tboxes = node.querySelectorAll ? Array.from(node.querySelectorAll('.abene-tbox')).filter(function (t) { return !t.closest('td, th'); }) : [];
+            if (tboxes.length) {
+                const rest = docxRuns(node, TextRun, ImageRun);
+                const hasText = String(node.innerText || '').replace(/\u200b/g, '').trim().length > tboxes.reduce(function (n, t) { return n + String(t.innerText || '').trim().length; }, 0);
+                if (rest.length && hasText) {
+                    const pr = { children: rest, alignment: docxAlign(node, AlignmentType) };
+                    docxApplyParaProps(node, pr);
+                    children.push(new Paragraph(pr));
+                }
+                tboxes.forEach(function (tb) { children.push(docxTextBox(tb, api)); });
+                return;
+            }
             const para = {
                 children: docxRuns(node, TextRun, ImageRun),
                 alignment: docxAlign(node, AlignmentType),
@@ -11745,6 +12087,37 @@ table { border-collapse: collapse; }
         /* Paragraph settings (Paragraph dialog, ruler, line spacing) carried into Word:
            indents, first line / hanging, space before / after, line spacing, keep with next,
            keep lines together. Before this only the alignment reached the .docx. */
+        /* Text box → a one-cell framed box of the same width and position (Word keeps it
+           editable). Before it was a line of bordered text. */
+        function docxTextBox(tb, api) {
+            const { Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, ImageRun } = api;
+            const body = tb.querySelector('.abene-tbox-body') || tb;
+            const w = Math.max(60, Math.round(tb.getBoundingClientRect().width || parseFloat(tb.style.width) || 240));
+            const cs = getComputedStyle(tb);
+            const color = (cssColorToHex(cs.borderTopColor) || '2B579A').toUpperCase();
+            const bw = Math.max(2, Math.round((parseFloat(cs.borderTopWidth) || 1) * 6));
+            const border = { style: 'single', size: bw, color: color };
+            const lines = [];
+            const blocks = Array.from(body.children).filter(function (c) { return /^(P|DIV|H[1-6]|LI)$/.test(c.tagName); });
+            (blocks.length ? blocks : [body]).forEach(function (b) {
+                const runs = docxRuns(b, TextRun, ImageRun);
+                lines.push(new Paragraph({ children: runs.length ? runs : [new TextRun({ text: '' })], alignment: docxAlign(b, AlignmentType), spacing: { after: 60 } }));
+            });
+            const bg = cssColorToHex(cs.backgroundColor);
+            const cellOpts = {
+                children: lines,
+                borders: { top: border, bottom: border, left: border, right: border },
+                margins: { top: 100, bottom: 100, left: 140, right: 140 },
+                width: { size: docxPxToTwip(w), type: WidthType.DXA }
+            };
+            if (bg && bg !== 'FFFFFF' && !/rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor)) cellOpts.shading = { fill: bg, type: api.ShadingType ? api.ShadingType.CLEAR : 'clear', color: 'auto' };
+            let align;
+            if (tb.classList.contains('abene-obj-right')) align = AlignmentType.RIGHT;
+            else if (tb.classList.contains('abene-obj-center')) align = AlignmentType.CENTER;
+            const t = { rows: [new TableRow({ children: [new TableCell(cellOpts)] })], width: { size: docxPxToTwip(w), type: WidthType.DXA }, columnWidths: [docxPxToTwip(w)] };
+            if (align) t.alignment = align;
+            return new Table(t);
+        }
         function docxPxToTwip(px) {
             const dpi = (window.PageGeometry && window.PageGeometry.dpi) || 96;
             return Math.round((Number(px) || 0) * 1440 / dpi);
@@ -11891,12 +12264,32 @@ table { border-collapse: collapse; }
                 bottom: toDocxMargin(geometry.marginBottom, pageMargins.bottom),
                 left: toDocxMargin(geometry.marginLeft, pageMargins.left) + docxGutter
             };
+            /* Columns: Word breaks columns where it likes. Mark each block where the screen starts
+               a new column (or page), so the Word copy breaks at the same places. */
+            const docxCols = Math.max(1, Number((window.abene && window.abene.pageColumns) || 1) || 1);
+            window._abeneDocxColW = docxCols > 1
+                ? Math.max(60, (getPageWidth() - docxMargins.left - docxMargins.right - (docxCols - 1) * 48) / docxCols)
+                : 0;
+            if (!window._abeneColsMarked && typeof window.abeneNormalizeBlocks === 'function') { try { window.abeneNormalizeBlocks(); } catch (eNb) {} }
+            const colMarked = window._abeneColsMarked ? [] : window.abeneDocxMarkColumns();
             const docxSrc = document.createElement('div');
             docxSrc.className = 'page';
             if (typeof abeneGetCleanHtml === 'function') docxSrc.innerHTML = abeneGetCleanHtml(editor);
             else {
                 Array.from(editor.childNodes).forEach(function (n) { docxSrc.appendChild(n.cloneNode(true)); });
             }
+            window.abeneDocxUnmarkColumns(colMarked);
+            Array.from(docxSrc.querySelectorAll('[data-abene-colstart]')).forEach(function (c) {
+                const par = c.parentElement;
+                c.removeAttribute('data-abene-colstart');
+                if (!par || par.parentElement !== docxSrc || !/^(P|DIV|H[1-6])$/.test(par.tagName)) return;
+                const tail = par.cloneNode(false);
+                tail.removeAttribute('data-abene-colbreak');
+                tail.setAttribute('data-abene-colbreak', '1');
+                let n = c;
+                while (n) { const nx = n.nextSibling; tail.appendChild(n); n = nx; }
+                par.after(tail);
+            });
             flattenExportDomLocal(docxSrc);
             docxSrc.style.cssText = 'position:fixed;left:0;top:0;width:' + getPageWidth() + 'px;box-sizing:border-box;padding:' + docxMargins.top + 'px ' + docxMargins.right + 'px ' + docxMargins.bottom + 'px ' + docxMargins.left + 'px;background:#fff;z-index:0;opacity:1;';
             document.body.appendChild(docxSrc);
@@ -11925,6 +12318,19 @@ table { border-collapse: collapse; }
                         logoRun = docxImageRun(tmpLogo, ImageRun);
                     }
                 } catch (eLogo) {}
+            }
+            var logoRunSmall = null;
+            if (window.ABENE && window.ABENE.Export && typeof window.ABENE.Export.logoPng === 'function') {
+                try {
+                    var pngS = await window.ABENE.Export.logoPng();
+                    if (pngS) {
+                        var tmpS = document.createElement('img');
+                        tmpS.src = pngS;
+                        tmpS.setAttribute('width', '18');
+                        tmpS.setAttribute('height', '18');
+                        logoRunSmall = docxImageRun(tmpS, ImageRun);
+                    }
+                } catch (eLogoS) {}
             }
             var headerLeft = [];
             if (logoRun) headerLeft.push(new Paragraph({ children: [logoRun] }));
@@ -11970,7 +12376,7 @@ table { border-collapse: collapse; }
                             Paragraph: Paragraph, TextRun: TextRun, Table: Table, TableRow: TableRow,
                             TableCell: TableCell, WidthType: WidthType, AlignmentType: AlignmentType,
                             PageNumber: PageNumber, PageOrientation: PageOrientation, ImageRun: ImageRun,
-                            children: children, logoRun: logoRun,
+                            children: children, logoRun: logoRun, logoRunSmall: logoRunSmall,
                             pageSize: pageSize, pageMargins: docxMargins, pageOrientation: pageOrientation,
                             pxToTwip: pxToTwip,
                             headerTpl: tpl, headerFields: fields, headerText: pageHeaderText,
@@ -11982,7 +12388,7 @@ table { border-collapse: collapse; }
                 for (var ci = children.length - 1; ci >= 0; ci--) {
                     if (children[ci] && children[ci]._abeneSection) children.splice(ci, 1);
                 }
-                const doc = new Document({
+                const doc = new Document({ creator: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'), lastModifiedBy: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'),
                     footnotes: window._abeneDocxFootnotes || undefined,
                     numbering: docxListNumbering(),
                     sections: [{
@@ -12008,7 +12414,7 @@ table { border-collapse: collapse; }
                 });
                 blob = await Packer.toBlob(doc);
             } catch (err) {
-                const doc = new Document({ numbering: docxListNumbering(), sections: [{ children: children }] });
+                const doc = new Document({ creator: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'), lastModifiedBy: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'), numbering: docxListNumbering(), sections: [{ children: children }] });
                 blob = await Packer.toBlob(doc);
             }
             return await abeneDocxFinalize(blob);
@@ -13489,7 +13895,13 @@ table { border-collapse: collapse; }
                 tocDiario: (value('tocDiario') || 'VEN').toUpperCase(),
                 tocTipoDoc: (value('tocTipoDoc') || 'RG').toUpperCase()
             };
+            const clearedPrivate = window.abeneStripPrivateNames(companyData);
             localStorage.setItem('abeneCompanyData', JSON.stringify(companyData));
+            if (clearedPrivate.length) {
+                const labels = { name: 'Nome', legalForm: 'Forma jurídica', cae: 'CAE', address: 'Morada', phone: 'Telefone', email: 'E-mail', website: 'Site', iban: 'IBAN', bic: 'BIC', slogan: 'Slogan', country: 'País' };
+                alert('Estes campos foram limpos porque contêm um nome que não deve aparecer nos documentos: ' +
+                    clearedPrivate.map(k => labels[k] || k).join(', ') + '.');
+            }
             if (!keepOpen) closeModal('genericModal');
             applyCompanyDefaults();
             applyBrandChrome();
@@ -13787,7 +14199,7 @@ table { border-collapse: collapse; }
             }
         }, 12000);
     </script>
-    <script src="libs/abene-word-home.js?v=20261213-para-1"></script>
+    <script src="libs/abene-word-home.js?v=20261225-layout-1"></script>
     <script src="libs/abene-pagination-engine.js?v=20260915-layout-1"></script>
     <script src="libs/abene-sections.js?v=20260915-hfdist-1"></script>
     <script src="libs/abene-toolbar.js?v=20261211-word-2"></script>
@@ -13798,16 +14210,16 @@ table { border-collapse: collapse; }
     <script src="libs/abene-tables.js?v=20260915-sort-1"></script>
     <script src="libs/abene-document.js?v=20260915-vers-1"></script>
     <script src="libs/abene-history.js?v=20261213-para-1"></script>
-    <script src="libs/abene-export.js?v=20261213-para-1"></script>
+    <script src="libs/abene-export.js?v=20261225-layout-4"></script>
     <script src="libs/abene-modelo.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-comercial.js?v=20261215-org-1"></script>
-    <script src="libs/abene-contabilidade.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-contabilidade.js?v=20261225-names-1"></script>
     <script src="libs/abene-arquivo.js?v=20261215-org-1"></script>
     <script src="libs/abene-phone.js?v=20261211-word-2"></script>
-    <script src="libs/abene-sheets.js?v=20261212-mail-1"></script>
+    <script src="libs/abene-sheets.js?v=20261225-names-1"></script>
     <script src="libs/abene-document-sync.js?v=20261210-fusion-1"></script>
     <script src="libs/abene-collab.js?v=20260915-share-1"></script>
-    <script src="libs/abene-gdocs.js?v=20261210-fusion-1"></script>
+    <script src="libs/abene-gdocs.js?v=20261225-names-1"></script>
     <script src="libs/abene-pickers.js?v=20260915-modo-2"></script>
     <script src="libs/abene-proof.js?v=20260915-smart-1"></script>
 
@@ -13823,5 +14235,20 @@ table { border-collapse: collapse; }
         });
     })();
     </script>
+<script>
+    /* Before a document leaves the app, check it holds none of the private names. */
+    window.addEventListener('load', function () {
+        ['exportPDF', 'exportDocx', 'printDocument', 'abeneSendToGoogleDocs'].forEach(function (fn) {
+            var orig = window[fn];
+            if (typeof orig !== 'function' || orig._abeneNameGuard) return;
+            var wrapped = function () {
+                if (typeof window.abeneGuardPrivateNames === 'function' && !window.abeneGuardPrivateNames()) return;
+                return orig.apply(this, arguments);
+            };
+            wrapped._abeneNameGuard = true;
+            window[fn] = wrapped;
+        });
+    });
+</script>
 </body>
 </html>

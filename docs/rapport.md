@@ -633,3 +633,22 @@ Application :
 - Confirmer le reçu après le devis met à jour la même fiche de l'Arquivo (avant : 2 fiches pour le même document).
 
 Testé avec un Drive/Sheets simulé reproduisant l'état réel (migration, synchronisations, PDF, originaux, PULL, ATUALIZAR) et dans l'application (devis + reçu définitifs).
+
+
+## 25/12/2026 — Noms privés et mise en page complète
+
+**Noms privés.** « abene », « afonso » et « nhalabene » ne doivent jamais apparaître dans un document.
+- Les champs de l'entreprise qui les contiennent sont vidés au chargement, à l'import des réglages, à l'enregistrement et à la synchronisation.
+- Avant PDF, Word, impression et envoi vers Google Docs, un avertissement s'affiche si le document les contient ; idem avant l'envoi d'un e-mail.
+- Auteur des fichiers Word = nom de l'entreprise ; colonne du pack comptable `DocumentoComercial_NaoFatura` ; textes des messages sans ces noms.
+- Les identifiants internes du code (`abene-*`) restent dans les fichiers du programme et ne sont jamais visibles dans les documents.
+
+**Mise en page (PDF et Word).**
+- PDF : les formes (SVG) apparaissent ; images limitées à la largeur de la colonne.
+- Word : structure des paragraphes et listes corrigée (texte centré gardé), table des matières avec points de conduite, numéros de page et cadre,
+  WordArt en image fidèle, zone de texte en cadre, logo et nom en en-tête à partir de la page 2, sauts de colonne au même endroit que le PDF,
+  tailles d'images respectées, paragraphes vides invisibles supprimés.
+- Petites différences restantes : retrait des listes un peu plus grand dans Word ; l'en-tête du tableau peut couper les mots autrement.
+
+Tests : word.py (ordinateur et téléphone, 25/25), img, para (pt-PT, fr-FR, téléphone), pages, flow, rec, lost, client, num, caret, sw, longpdf,
+orgdocs, sweep2, tests du script Google (simulation) — sans erreur.

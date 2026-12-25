@@ -390,7 +390,37 @@
             el.classList.remove('abene-obj-on');
             el.classList.remove('selected');
         });
+        svgToImages(rootEl);
         return rootEl;
+    }
+
+    /* Inline SVG (shapes, icons) → <img> of the same SVG with a pixel size.
+       html2canvas left the shapes out of the PDF (they are drawn « 100% » of their box). */
+    function svgToImages(rootEl) {
+        Array.prototype.slice.call(rootEl.querySelectorAll('svg')).forEach(function (svg) {
+            try {
+                if (svg.closest('[data-abene-keep-svg]')) return;
+                var host = svg.parentElement;
+                var r = svg.getBoundingClientRect();
+                var w = parseFloat(svg.getAttribute('width')) && !/%/.test(svg.getAttribute('width') || '') ? parseFloat(svg.getAttribute('width')) : 0;
+                var h = parseFloat(svg.getAttribute('height')) && !/%/.test(svg.getAttribute('height') || '') ? parseFloat(svg.getAttribute('height')) : 0;
+                if (!w) w = parseFloat(host && host.style.width) || r.width || 0;
+                if (!h) h = parseFloat(host && host.style.height) || r.height || 0;
+                if (!w || !h) return;
+                var clone = svg.cloneNode(true);
+                clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                clone.setAttribute('width', String(Math.round(w)));
+                clone.setAttribute('height', String(Math.round(h)));
+                var xml = new XMLSerializer().serializeToString(clone);
+                var img = document.createElement('img');
+                img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+                img.width = Math.round(w);
+                img.height = Math.round(h);
+                img.alt = '';
+                img.style.cssText = 'display:block;width:' + Math.round(w) + 'px;height:' + Math.round(h) + 'px;' + (svg.getAttribute('style') || '').replace(/width[^;]*;?|height[^;]*;?/g, '');
+                svg.parentNode.replaceChild(img, svg);
+            } catch (eSvg) {}
+        });
     }
 
     function waitImages(rootEl) {
@@ -552,10 +582,23 @@
             if (!/^data:image\//i.test(src)) return orig.apply(this, arguments);
             var pic = img.closest && img.closest('.abene-pic, [data-abene-obj="pic"]');
             var wrap = pic ? (pic.getAttribute('data-wrap') || '') : '';
-            var w = Math.min(500, parseFloat(img.style.width) || img.naturalWidth || img.offsetWidth || 320);
-            var h = img.naturalHeight && img.naturalWidth
-                ? Math.round(w * img.naturalHeight / img.naturalWidth)
-                : Math.min(400, parseFloat(img.style.height) || img.offsetHeight || 240);
+            /* Size: explicit width/height attributes first (pictures made for Word — shapes,
+               WordArt, logo), then the size shown, then the file's own size. The ratio is kept.
+               (A new picture not yet decoded had no size: WordArt came out squeezed 320×240.) */
+            var gg = geo();
+            var gm = gg.margins || { left: 96, right: 96 };
+            var cols = Math.max(1, Number((A().pageColumns) || 1) || 1);
+            var colW = Math.max(60, ((gg.w || 794) - (gm.left || 0) - (gm.right || 0) - (cols - 1) * 48) / cols);
+            var wA = parseFloat(img.getAttribute('width')) || 0;
+            var hA = parseFloat(img.getAttribute('height')) || 0;
+            var w0 = wA || parseFloat(img.style.width) || img.offsetWidth || img.naturalWidth || 320;
+            var ratio = (wA && hA) ? hA / wA
+                : (img.naturalWidth && img.naturalHeight) ? img.naturalHeight / img.naturalWidth
+                : (img.offsetWidth && img.offsetHeight) ? img.offsetHeight / img.offsetWidth
+                : (parseFloat(img.style.height) && parseFloat(img.style.width)) ? parseFloat(img.style.height) / parseFloat(img.style.width)
+                : 0.75;
+            var w = Math.round(Math.min(Math.min(500, colW), w0));
+            var h = Math.round(w * ratio);
             var opts = { data: src, transformation: { width: w, height: Math.max(24, h) } };
             var D = root.docx;
             if (pic && D && D.TextWrappingType && wrap && wrap !== 'none' && wrap !== 'inline' && wrap !== 'center' && wrap !== 'above' && wrap !== 'below') {
@@ -1460,8 +1503,9 @@
     function emptyHfPara(api) {
         return new api.Paragraph({ children: [new api.TextRun({ text: ' ' })] });
     }
-    function reportHeader(api, ctx, role) {
+    function reportHeader(api, ctx, role, variant) {
         if (role === 'front') return new api.Header({ children: [emptyHfPara(api)] });
+        if (variant === 'first' && root.abene && root.abene.pageHeaderDifferentFirst) return new api.Header({ children: [emptyHfPara(api)] });
         var modelo = readModeloHf();
         var fields = (ctx && ctx.headerFields) || modelo.headerFields || {};
         var headerTpl = (ctx && ctx.headerTpl) || modelo.headerTpl || 'blank';
@@ -1497,18 +1541,39 @@
                 })]
             });
         }
-        if (headerText || modelo.liveHeader) {
+        /* As on screen: from page 2 the header also shows the company icon and name on the
+           left; page 1 shows only the centred header text. */
+        var D = root.docx || {};
+        var hText = headerText || modelo.liveHeader || '';
+        if (variant !== 'first' && D.Tab && D.TabStopType) {
+            var paper = docxPaperProps();
+            var p2t = paper.pxToTwip || function (v) { return Math.round(v * 15); };
+            var pm = paper.margins || { left: 96, right: 96 };
+            var contentW = p2t((paper.portrait ? (paper.orientation === 'landscape' ? paper.portrait.h : paper.portrait.w) : 794) - (pm.left || 0) - (pm.right || 0));
+            var runs = [];
+            if (ctx && ctx.logoRunSmall) runs.push(ctx.logoRunSmall);
+            runs.push(new api.TextRun({ text: (runs.length ? ' ' : '') + companyName, bold: true, font: 'Calibri', size: 18 }));
+            if (hText) runs.push(new api.TextRun({ children: [new D.Tab(), hText], font: 'Calibri', size: 20, color: '9A9A9A' }));
+            return new api.Header({
+                children: [new api.Paragraph({
+                    tabStops: [{ type: D.TabStopType.CENTER, position: Math.round(contentW / 2) }],
+                    children: runs
+                })]
+            });
+        }
+        if (hText) {
             return new api.Header({
                 children: [new api.Paragraph({
                     alignment: api.AlignmentType.CENTER,
-                    children: [new api.TextRun({ text: headerText || modelo.liveHeader, font: 'Calibri', size: 20 })]
+                    children: [new api.TextRun({ text: hText, font: 'Calibri', size: 20, color: '9A9A9A' })]
                 })]
             });
         }
         return new api.Header({ children: [emptyHfPara(api)] });
     }
-    function reportFooter(api, ctx, role) {
+    function reportFooter(api, ctx, role, variant) {
         if (role === 'front') return new api.Footer({ children: [emptyHfPara(api)] });
+        if (variant === 'first' && root.abene && root.abene.pageHeaderDifferentFirst) return new api.Footer({ children: [emptyHfPara(api)] });
         var modelo = readModeloHf();
         var footerText = (ctx && ctx.footerText != null) ? ctx.footerText : modelo.footerText;
         var runs = [];
@@ -1582,22 +1647,22 @@
             if (part.role === 'body' || part.role === 'annex') page.pageNumbers = { start: 1 };
             var props = { page: page };
             if (D.SectionType && i > 0) props.type = D.SectionType.NEXT_PAGE;
-            if (part.role === 'front') props.titlePage = true;
+            props.titlePage = true;
             var items = part.items.length ? part.items : [new ctx.Paragraph({ children: [new ctx.TextRun({ text: ' ' })] })];
             return {
                 properties: props,
                 headers: {
-                    default: reportHeader(ctx, ctx, part.role),
-                    first: part.role === 'front' ? reportHeader(ctx, ctx, 'front') : reportHeader(ctx, ctx, part.role)
+                    default: reportHeader(ctx, ctx, part.role, 'default'),
+                    first: reportHeader(ctx, ctx, part.role, i === 0 ? 'first' : 'default')
                 },
                 footers: {
-                    default: reportFooter(ctx, ctx, part.role),
-                    first: part.role === 'front' ? reportFooter(ctx, ctx, 'front') : reportFooter(ctx, ctx, part.role)
+                    default: reportFooter(ctx, ctx, part.role, 'default'),
+                    first: reportFooter(ctx, ctx, part.role, i === 0 ? 'first' : 'default')
                 },
                 children: items
             };
         });
-        return ctx.Packer.toBlob(new ctx.Document({ sections: sections, footnotes: root._abeneDocxFootnotes || undefined, numbering: typeof root.abeneDocxListNumbering === 'function' ? root.abeneDocxListNumbering() : undefined }));
+        return ctx.Packer.toBlob(new ctx.Document({ creator: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'), lastModifiedBy: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'), sections: sections, footnotes: root._abeneDocxFootnotes || undefined, numbering: typeof root.abeneDocxListNumbering === 'function' ? root.abeneDocxListNumbering() : undefined }));
     }
 
         function notifyDocxLimitsOnce(opts) {
@@ -1665,6 +1730,21 @@ function pdfOptions(g, filename) {
                     });
                     box.querySelectorAll('.abene-obj-resize, .abene-tbox-bar, .image-handle, .abene-crop-overlay').forEach(function (el) {
                         el.style.display = 'none';
+                    });
+                    /* Shapes are SVG sized « 100% » of their box: html2canvas drew them with no size
+                       (a square inserted in the document was missing from the PDF). Give them pixels. */
+                    box.querySelectorAll('svg').forEach(function (svg) {
+                        try {
+                            var r = svg.getBoundingClientRect();
+                            var host = svg.parentElement ? svg.parentElement.getBoundingClientRect() : r;
+                            var w = Math.round(r.width || host.width), h = Math.round(r.height || host.height);
+                            if (w > 0 && h > 0) {
+                                svg.setAttribute('width', String(w));
+                                svg.setAttribute('height', String(h));
+                                svg.style.width = w + 'px';
+                                svg.style.height = h + 'px';
+                            }
+                        } catch (eSvg) {}
                     });
                 }
             },
@@ -2030,7 +2110,7 @@ function pdfOptions(g, filename) {
                         })]
                     });
                 });
-                var doc = new D.Document({
+                var doc = new D.Document({ creator: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'), lastModifiedBy: (typeof window.abeneBrandName === 'function' ? window.abeneBrandName() : 'Genius Raros'),
                     numbering: typeof root.abeneDocxListNumbering === 'function' ? root.abeneDocxListNumbering() : undefined,
                     sections: [{
                         properties: {
@@ -2301,8 +2381,12 @@ function pdfOptions(g, filename) {
             prepare();
             resetDocxImgSkips();
             root._abeneDocxLimitToast = false;
+            if (typeof root.abeneNormalizeBlocks === 'function') { try { root.abeneNormalizeBlocks(); } catch (eNb) {} }
+            var colMarks = typeof root.abeneDocxMarkColumns === 'function' ? root.abeneDocxMarkColumns() : [];
             var box = document.createElement('div');
             box.innerHTML = bodyHtml();
+            if (typeof root.abeneDocxUnmarkColumns === 'function') root.abeneDocxUnmarkColumns(colMarks);
+            root._abeneColsMarked = true;
             if (typeof flattenExportDom === 'function') flattenExportDom(box);
             box.className = 'page';
             box.style.cssText = 'position:fixed;left:0;top:0;width:' + (geo().w || 794) + 'px;background:#fff;z-index:0;opacity:1;padding:0;';
@@ -2326,6 +2410,7 @@ function pdfOptions(g, filename) {
                 return blob2;
             } finally {
                 root.abeneGetCleanHtml = origClean;
+                root._abeneColsMarked = false;
             }
         };
     }
