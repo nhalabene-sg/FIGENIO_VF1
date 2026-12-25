@@ -985,6 +985,7 @@
         hideFly();
         ed().focus();
         runExec(tag === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+        if (typeof window.abeneNormalizeBlocks === 'function') window.abeneNormalizeBlocks();
         var block = getBlock();
         var list = block && block.closest('ul, ol');
         if (!list) return;

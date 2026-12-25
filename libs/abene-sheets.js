@@ -572,6 +572,7 @@
                     }
                 }
             }
+            if (typeof window.abeneStripPrivateNames === 'function') window.abeneStripPrivateNames(merged);
             merged.appsScriptUrl = cur.appsScriptUrl;
             merged.syncToken = cur.syncToken;
             merged.databaseEnabled = cur.databaseEnabled;
@@ -807,6 +808,16 @@
 
     function sendEmail(payload) {
         payload = payload || {};
+        if (typeof window.abeneFindPrivateNames === 'function') {
+            var mailHits = window.abeneFindPrivateNames([payload.subject, payload.body, payload.plainBody, payload.html, payload.htmlBody,
+                payload.name, payload.replyTo].join('\n'));
+            if (mailHits.length && !window.confirm('Este e-mail contém: ' + mailHits.slice(0, 6).join(', ') +
+                '\n\nEstes nomes não devem aparecer nos documentos. Continuar mesmo assim?')) {
+                var eN = new Error('private-name');
+                eN.abeneMessage = 'Envio cancelado.';
+                return Promise.reject(eN);
+            }
+        }
         var pf = emailPreflight({
             action: 'SEND_CLIENT_PDF',
             attachments: payload.attachments,
@@ -889,7 +900,7 @@
         return callApi('SEND_EMAIL', {
             to: to,
             subject: (c.name || 'Genius Raros') + ' — teste emaildrive',
-            body: tt('mailTestBody', 'Teste ABENE: o envio pelo Gmail desta conta funciona.') + '\n' + new Date().toISOString(),
+            body: tt('mailTestBody', 'Teste: o envio pelo Gmail desta conta funciona.') + '\n' + new Date().toISOString(),
             name: c.name || 'Genius Raros',
             attachments: []
         }).then(function (json) {

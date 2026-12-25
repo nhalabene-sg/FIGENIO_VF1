@@ -1,7 +1,7 @@
-/* ABENE app-shell cache. User documents and API responses are never cached here. */
+/* App-shell cache. User documents and API responses are never cached here. */
 'use strict';
 
-var ABENE_CACHE_NAME = 'abene-runtime-v1';
+var ABENE_CACHE_NAME = 'abene-runtime-v2';
 var ABENE_CORE_FILES = ['index.html', 'manifest.webmanifest'];
 
 function abeneScopeUrl() {
@@ -48,7 +48,7 @@ async function abeneInstallShell() {
     var scope = abeneScopeUrl();
     var indexUrl = new URL('index.html', scope);
     var response = await fetch(indexUrl.href, { cache: 'reload' });
-    if (!response.ok) throw new Error('ABENE index could not be cached (' + response.status + ').');
+    if (!response.ok) throw new Error('App index could not be cached (' + response.status + ').');
 
     var html = await response.clone().text();
     var cache = await caches.open(ABENE_CACHE_NAME);
@@ -68,7 +68,7 @@ async function abeneInstallShell() {
 
     var missingScripts = failures.filter(function (failure) { return /\.m?js(?:\?|$)/i.test(failure.url); });
     if (missingScripts.length) {
-        throw new Error('ABENE offline setup could not cache ' + missingScripts.length + ' local script(s).');
+        throw new Error('Offline setup could not cache ' + missingScripts.length + ' local script(s).');
     }
 }
 
@@ -108,7 +108,7 @@ self.addEventListener('fetch', function (event) {
                 return online;
             } catch (error) {
                 return (await cache.match(request)) || (await cache.match(indexUrl.href)) ||
-                    new Response('ABENE is not yet available offline. Open it once while connected to the internet.', {
+                    new Response('The app is not yet available offline. Open it once while connected to the internet.', {
                         status: 503,
                         headers: { 'Content-Type': 'text/plain; charset=utf-8' }
                     });
@@ -130,7 +130,7 @@ self.addEventListener('fetch', function (event) {
         } catch (error) {
             var cached = await cache.match(request);
             if (cached) return cached;
-            return new Response('ABENE app file is not available offline.', {
+            return new Response('App file is not available offline.', {
                 status: 504,
                 headers: { 'Content-Type': 'text/plain; charset=utf-8' }
             });

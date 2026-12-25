@@ -269,7 +269,7 @@
             updateStatusUi();
             return;
         }
-        if (existing && !root.confirm('Enviar o conteúdo atual de ABENE para o mesmo Google Docs? Isto substitui o conteúdo no Google Docs. Se trabalhou lá, use primeiro «Atualizar Docs».')) return;
+        if (existing && !root.confirm('Enviar o conteúdo atual deste documento para o mesmo Google Docs? Isto substitui o conteúdo no Google Docs. Se trabalhou lá, use primeiro «Atualizar Docs».')) return;
         if (!cloudReady()) {
             openSettingsHint();
             return;
@@ -350,7 +350,7 @@
             toast('Documento protegido: crie uma cópia editável antes de importar do Google Docs.');
             return;
         }
-        if (!root.confirm('Carregar as alterações do Google Docs neste documento ABENE? A versão local atual será conservada como cópia de segurança.')) return;
+        if (!root.confirm('Carregar as alterações do Google Docs neste documento? A versão local atual será conservada como cópia de segurança.')) return;
         var startedStamp = documentStamp();
         busy = true;
         toast(tt('gdocsPulling', 'A atualizar a partir do Google Docs…'));
